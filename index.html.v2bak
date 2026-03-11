@@ -1,0 +1,1420 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no"/>
+  <meta name="theme-color" content="#402fb5"/>
+  <meta name="apple-mobile-web-app-capable" content="yes"/>
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+  <meta name="apple-mobile-web-app-title" content="DesignOrbit"/>
+  <meta name="description" content="Stock Management and GST Billing App"/>
+  <link rel="manifest" href="manifest.json"/>
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png"/>
+  <link rel="apple-touch-icon" href="icon-192.png"/>
+  <title>DesignOrbit Inventory</title>
+  <style>
+    *{margin:0;padding:0;box-sizing:border-box;}
+    body{background:#070a12;overflow-x:hidden;}
+    #root{min-height:100vh;}
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script type="text/babel" data-presets="react">
+const { useState, useEffect, useCallback, useRef } = React;
+
+const STORAGE_KEY  = "stock_items_v3";
+const TXN_KEY      = "stock_transactions_v3";
+const SETTINGS_KEY = "company_settings_v1";
+const INVOICES_KEY = "saved_invoices_v1";
+const CATS_KEY     = "categories_v1";
+const PARTIES_KEY  = "parties_v1";
+const INV_CTR_KEY  = "invoice_counter_v1";
+
+async function loadData(k){try{const r=localStorage.getItem(k);return r?JSON.parse(r):null;}catch{return null;}}
+async function saveData(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch{}}
+
+const fmt  = n=>Number(n||0).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2});
+const fmtQ = n=>Number(n||0).toLocaleString("en-IN");
+const nowStr=()=>new Date().toLocaleString("en-IN",{hour12:true});
+const uid  =()=>Date.now().toString()+Math.random().toString(36).slice(2,6);
+const sCol =q=>q===0?"#ef4444":q<=5?"#f97316":"#22c55e";
+const today=()=>{const d=new Date();return `${String(d.getDate()).padStart(2,"0")}-${String(d.getMonth()+1).padStart(2,"0")}-${d.getFullYear()}`;};
+const monthKey=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`;};
+
+function n2w(num){
+  const a=["","One","Two","Three","Four","Five","Six","Seven","Eight","Nine","Ten","Eleven","Twelve","Thirteen","Fourteen","Fifteen","Sixteen","Seventeen","Eighteen","Nineteen"];
+  const b=["","","Twenty","Thirty","Forty","Fifty","Sixty","Seventy","Eighty","Ninety"];
+  function w(n){if(n<20)return a[n];if(n<100)return b[~~(n/10)]+(n%10?" "+a[n%10]:"");if(n<1000)return a[~~(n/100)]+" Hundred"+(n%100?" "+w(n%100):"");if(n<100000)return w(~~(n/1000))+" Thousand"+(n%1000?" "+w(n%1000):"");if(n<10000000)return w(~~(n/100000))+" Lakh"+(n%100000?" "+w(n%100000):"");return w(~~(n/10000000))+" Crore"+(n%10000000?" "+w(n%10000000):"");}
+  const r=~~num,p=Math.round((num-r)*100);
+  return "INR "+(r?w(r)+" Rupees":"")+(p?" and "+w(p)+" Paise":"")+" Only";
+}
+
+const CSS=`
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&family=DM+Mono:wght@400;500&display=swap');
+:root{
+  --bg:#F4F6F8;--surface:#FFFFFF;--surface2:#F9FAFB;--border:#E5E8EC;--border2:#D1D6DD;
+  --text:#0D1117;--text2:#4A5568;--text3:#8896A5;
+  --green:#008060;--green-light:#E3F1ED;--green-dark:#005E47;
+  --red:#D72C0D;--red-light:#FFF4F4;--amber:#FFC453;--amber-light:#FFF8EC;
+  --blue:#006FBB;--blue-light:#EBF5FF;--purple:#5C6AC4;
+  --shadow-sm:0 1px 3px rgba(0,0,0,0.08);
+  --shadow:0 2px 8px rgba(0,0,0,0.1);
+  --shadow-lg:0 8px 24px rgba(0,0,0,0.12);
+  --radius:8px;--radius-lg:12px;
+}
+*{box-sizing:border-box;margin:0;padding:0;}
+body{background:var(--bg);font-family:'DM Sans',sans-serif;color:var(--text);}
+::-webkit-scrollbar{width:3px;height:3px}
+::-webkit-scrollbar-track{background:var(--bg)}
+::-webkit-scrollbar-thumb{background:var(--border2);border-radius:4px}
+input,select,textarea,button{font-family:'DM Sans',sans-serif;}
+
+@keyframes splashFade{0%{opacity:1}80%{opacity:1}100%{opacity:0;pointer-events:none}}
+@keyframes logoReveal{0%{opacity:0;transform:translateY(10px)}100%{opacity:1;transform:translateY(0)}}
+@keyframes tagReveal{0%{opacity:0;transform:translateY(6px)}100%{opacity:1;transform:translateY(0)}}
+@keyframes progFill{from{width:0%}to{width:100%}}
+@keyframes fadeUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
+@keyframes slideIn{from{opacity:0;transform:translateX(12px)}to{opacity:1;transform:translateX(0)}}
+@keyframes popIn{from{opacity:0;transform:scale(0.94)}to{opacity:1;transform:scale(1)}}
+@keyframes dropIn{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:translateY(0)}}
+@keyframes toastIn{from{opacity:0;transform:translateX(-50%) translateY(-10px)}to{opacity:1;transform:translateX(-50%) translateY(0)}}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:0.5}}
+@keyframes barGrow{from{width:0%}to{width:var(--w)}}
+`;
+
+// ── Splash ────────────────────────────────────────────────────────────────────
+function Splash({onDone}){
+  useEffect(()=>{const t=setTimeout(onDone,2800);return()=>clearTimeout(t);},[]);
+  return(
+    <div style={{position:"fixed",inset:0,background:"#fff",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",zIndex:999,animation:"splashFade 2.8s ease forwards"}}>
+      <div style={{animation:"logoReveal 0.6s ease 0.2s both",opacity:0,textAlign:"center"}}>
+        <div style={{width:64,height:64,borderRadius:12,background:"var(--green)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:30,margin:"0 auto 20px",boxShadow:"0 4px 20px rgba(0,128,96,0.3)"}}>📦</div>
+        <div style={{fontSize:26,fontWeight:700,color:"var(--text)",letterSpacing:"-0.5px"}}>DesignOrbit</div>
+        <div style={{fontSize:12,color:"var(--text3)",marginTop:4,letterSpacing:"2px",fontWeight:500,animation:"tagReveal 0.5s ease 0.8s both",opacity:0}}>INVENTORY · BILLING</div>
+      </div>
+      <div style={{marginTop:48,width:140,height:3,background:"var(--border)",borderRadius:4,overflow:"hidden",animation:"tagReveal 0.4s ease 0.7s both",opacity:0}}>
+        <div style={{height:"100%",background:"var(--green)",animation:"progFill 2s ease 0.9s both",width:0,borderRadius:4}}/>
+      </div>
+    </div>
+  );
+}
+
+function Btn({children,onClick,color="blue",style={},small,disabled}){
+  const C={
+    blue:{bg:"var(--green)",hbg:"var(--green-dark)",text:"#fff",border:"transparent"},
+    green:{bg:"var(--green)",hbg:"var(--green-dark)",text:"#fff",border:"transparent"},
+    red:{bg:"var(--red)",hbg:"#b82009",text:"#fff",border:"transparent"},
+    purple:{bg:"var(--purple)",hbg:"#4a58b0",text:"#fff",border:"transparent"},
+    amber:{bg:"var(--amber)",hbg:"#e6a83a",text:"var(--text)",border:"transparent"},
+    gray:{bg:"var(--surface)",hbg:"var(--surface2)",text:"var(--text2)",border:"var(--border2)"},
+    teal:{bg:"#008060",hbg:"#005E47",text:"#fff",border:"transparent"},
+    pink:{bg:"#c4297d",hbg:"#a02066",text:"#fff",border:"transparent"}
+  };
+  const c=C[color]||C.blue;
+  const [h,sH]=useState(false);
+  return(
+    <button onClick={onClick} disabled={disabled} onMouseEnter={()=>sH(true)} onMouseLeave={()=>sH(false)}
+      style={{background:h&&!disabled?c.hbg:c.bg,color:c.text,border:`1.5px solid ${h&&!disabled?c.hbg:c.border}`,borderRadius:small?6:8,padding:small?"7px 14px":"12px 16px",fontSize:small?12:13,fontWeight:600,cursor:disabled?"not-allowed":"pointer",opacity:disabled?0.55:1,fontFamily:"'DM Sans',sans-serif",transition:"all 0.15s",boxShadow:h&&!disabled?"0 2px 8px rgba(0,0,0,0.15)":"0 1px 2px rgba(0,0,0,0.08)",...style}}>
+      {children}
+    </button>
+  );
+}
+
+function Card({children,style={},delay=0,color="#008060"}){
+  return(
+    <div style={{background:"var(--surface)",borderRadius:"var(--radius-lg)",border:"1px solid var(--border)",boxShadow:"var(--shadow-sm)",animation:`fadeUp 0.25s ease ${delay}s both`,...style}}>
+      {children}
+    </div>
+  );
+}
+
+function ItemPicker({items,value,onChange}){
+  const [open,sO]=useState(false);
+  const [q,sQ]=useState("");
+  const ref=useRef(),inp=useRef();
+  const sel=items.find(i=>i.id===value);
+  const list=items.filter(i=>i.name.toLowerCase().includes(q.toLowerCase())||i.code.toLowerCase().includes(q.toLowerCase())).slice(0,80);
+  useEffect(()=>{if(open)setTimeout(()=>inp.current?.focus(),50);},[open]);
+  useEffect(()=>{const h=e=>{if(ref.current&&!ref.current.contains(e.target))sO(false)};document.addEventListener("mousedown",h);return()=>document.removeEventListener("mousedown",h);},[]);
+  const sqColor=q=>q===0?"var(--red)":q<=5?"#E67E22":"var(--green)";
+  return(
+    <div ref={ref} style={{position:"relative"}}>
+      <div onClick={()=>sO(o=>!o)} style={{background:"var(--surface)",border:`1.5px solid ${open?"var(--green)":"var(--border2)"}`,borderRadius:8,padding:"10px 13px",cursor:"pointer",display:"flex",justifyContent:"space-between",alignItems:"center",transition:"border-color 0.15s"}}>
+        <span style={{fontSize:13,color:sel?"var(--text)":"var(--text3)",fontWeight:sel?500:400}}>{sel?`${sel.name} [${sel.code}]`:"Search & select item…"}</span>
+        <span style={{color:"var(--text3)",fontSize:11,display:"inline-block",transform:open?"rotate(180deg)":"none",transition:"transform 0.2s"}}>▼</span>
+      </div>
+      {open&&(
+        <div style={{position:"absolute",top:"calc(100% + 4px)",left:0,right:0,zIndex:80,background:"var(--surface)",border:"1px solid var(--border)",borderRadius:10,boxShadow:"var(--shadow-lg)",animation:"dropIn 0.14s ease"}}>
+          <div style={{padding:"8px 8px 5px"}}>
+            <div style={{display:"flex",alignItems:"center",background:"var(--surface2)",borderRadius:7,padding:"7px 11px",border:"1px solid var(--border)"}}>
+              <span style={{marginRight:7,fontSize:13}}>🔍</span>
+              <input ref={inp} value={q} onChange={e=>sQ(e.target.value)} placeholder="Type name or code…" style={{background:"none",border:"none",outline:"none",color:"var(--text)",fontSize:13,width:"100%"}}/>
+              {q&&<span onClick={()=>sQ("")} style={{cursor:"pointer",color:"var(--text3)",fontSize:13}}>✕</span>}
+            </div>
+          </div>
+          <div style={{maxHeight:200,overflowY:"auto",padding:"0 5px 7px"}}>
+            {list.length===0&&<div style={{textAlign:"center",color:"var(--text3)",padding:"16px 0",fontSize:12}}>No items found</div>}
+            {list.map((item)=>(
+              <div key={item.id} onClick={()=>{onChange(item);sO(false);sQ("");}}
+                style={{padding:"8px 10px",borderRadius:7,cursor:"pointer",display:"flex",justifyContent:"space-between",alignItems:"center",background:value===item.id?"var(--green-light)":"transparent",transition:"background 0.1s"}}
+                onMouseEnter={e=>e.currentTarget.style.background="var(--surface2)"}
+                onMouseLeave={e=>e.currentTarget.style.background=value===item.id?"var(--green-light)":"transparent"}>
+                <div>
+                  <div style={{fontSize:12,fontWeight:600,color:"var(--text)"}}>{item.name}</div>
+                  <div style={{fontSize:10,color:"var(--text3)"}}>SKU:{item.code} · {item.category||"—"} · Stock:{fmtQ(item.qty)}</div>
+                </div>
+                <div style={{background:sqColor(item.qty)+"18",color:sqColor(item.qty),fontWeight:700,fontSize:11,borderRadius:5,padding:"2px 8px"}}>{fmtQ(item.qty)}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Party picker
+function PartyPicker({parties,value,onChange,placeholder}){
+  const [open,sO]=useState(false);
+  const [q,sQ]=useState("");
+  const ref=useRef(),inp=useRef();
+  const list=parties.filter(p=>p.name.toLowerCase().includes(q.toLowerCase()));
+  useEffect(()=>{if(open)setTimeout(()=>inp.current?.focus(),50);},[open]);
+  useEffect(()=>{const h=e=>{if(ref.current&&!ref.current.contains(e.target))sO(false)};document.addEventListener("mousedown",h);return()=>document.removeEventListener("mousedown",h);},[]);
+  return(
+    <div ref={ref} style={{position:"relative",marginBottom:10}}>
+      <div style={{display:"flex",gap:6}}>
+        <input value={value} onChange={e=>onChange({name:e.target.value})} onFocus={()=>sO(true)}
+          placeholder={placeholder||"Party name…"}
+          style={{flex:1,background:"var(--surface)",border:`1.5px solid ${open?"var(--green)":"var(--border2)"}`,borderRadius:8,padding:"10px 13px",color:"var(--text)",fontSize:13,outline:"none",transition:"border-color 0.15s"}}/>
+        <button onClick={()=>sO(o=>!o)} style={{background:"var(--surface2)",border:"1.5px solid var(--border2)",color:"var(--text2)",borderRadius:8,padding:"0 11px",fontSize:12,cursor:"pointer",fontWeight:600}}>📋</button>
+      </div>
+      {open&&parties.length>0&&(
+        <div style={{position:"absolute",top:"calc(100% + 4px)",left:0,right:0,zIndex:80,background:"var(--surface)",border:"1px solid var(--border)",borderRadius:10,boxShadow:"var(--shadow-lg)",animation:"dropIn 0.14s ease"}}>
+          <div style={{padding:"7px 7px 4px"}}>
+            <input ref={inp} value={q} onChange={e=>sQ(e.target.value)} placeholder="Search saved parties…"
+              style={{width:"100%",background:"var(--surface2)",border:"1px solid var(--border)",borderRadius:7,padding:"7px 11px",color:"var(--text)",fontSize:12,outline:"none"}}/>
+          </div>
+          <div style={{maxHeight:180,overflowY:"auto",padding:"0 5px 6px"}}>
+            {list.map((p)=>(
+              <div key={p.id} onClick={()=>{onChange(p);sO(false);sQ("");}}
+                style={{padding:"8px 10px",borderRadius:7,cursor:"pointer",transition:"background 0.1s"}}
+                onMouseEnter={e=>e.currentTarget.style.background="var(--surface2)"}
+                onMouseLeave={e=>e.currentTarget.style.background="transparent"}>
+                <div style={{fontSize:12,fontWeight:600,color:"var(--text)"}}>{p.name}</div>
+                <div style={{fontSize:10,color:"var(--text3)"}}>{p.type==="customer"?"🛒 Customer":"📦 Supplier"}{p.gstin?` · ${p.gstin}`:""}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Professional Invoice ──────────────────────────────────────────────────────
+function InvoiceDoc({inv,company}){
+  const rows=inv.items.filter(r=>r.name&&r.qty&&r.rate);
+  const isIntra=inv.stateType==="intra";
+  const sub=rows.reduce((s,r)=>s+(Number(r.qty)*Number(r.rate)),0);
+  const roundOff=Math.round(sub)-sub;
+  const taxBase=sub+roundOff;
+  const cgst=isIntra?taxBase*0.09:0,sgst=isIntra?taxBase*0.09:0,igst=isIntra?0:taxBase*0.18;
+  const grand=taxBase+cgst+sgst+igst;
+  const totalQty=rows.reduce((s,r)=>s+Number(r.qty),0);
+  const hsnMap={};
+  rows.forEach(r=>{const h=r.hsn||company.defaultHSN||"84672100";if(!hsnMap[h])hsnMap[h]={hsn:h,taxable:0};hsnMap[h].taxable+=Number(r.qty)*Number(r.rate);});
+  const hsnRows=Object.values(hsnMap);
+  const bd="1px solid #999",TH={border:bd,padding:"5px 6px",fontSize:10,background:"#f0f0f0",fontWeight:700,textAlign:"center",lineHeight:1.3},TD={border:bd,padding:"5px 6px",fontSize:11,lineHeight:1.4},TDr={...TD,textAlign:"right"},TDc={...TD,textAlign:"center"};
+  return(
+    <div id="INV_DOC" style={{background:"#fff",color:"#111",fontFamily:"Arial,Helvetica,sans-serif",padding:"16px 18px",width:"100%",fontSize:11,lineHeight:1.5}}>
+      <table style={{width:"100%",borderCollapse:"collapse",marginBottom:0}}><tbody><tr>
+        <td style={{width:"33%",fontSize:11,fontWeight:700,padding:"0 0 4px 0",verticalAlign:"top"}}>Tax Invoice</td>
+        <td style={{textAlign:"center",fontSize:10,padding:"0 0 4px 0"}}>(DUPLICATE FOR TRANSPORTER)</td>
+        <td style={{width:"33%",textAlign:"right",fontSize:11,fontWeight:700,padding:"0 0 4px 0"}}>e-Invoice</td>
+      </tr></tbody></table>
+      <div style={{borderTop:"2.5px solid #111",borderBottom:"1px solid #111"}}/>
+      <table style={{width:"100%",borderCollapse:"collapse",border:bd}}><tbody><tr>
+        <td style={{width:"58%",border:bd,padding:"8px 10px",verticalAlign:"top"}}>
+          <div style={{fontSize:14,fontWeight:700,textTransform:"uppercase"}}>{company.name}</div>
+          <div style={{fontSize:10,lineHeight:1.7,marginTop:3}}>{company.address}<br/><b>GSTIN/UIN : {company.gstin}</b><br/>State Name : {company.state}&nbsp;&nbsp;E-Mail : {company.email}</div>
+          <div style={{borderTop:bd,marginTop:7,paddingTop:6}}>
+            <div style={{fontWeight:700,fontSize:10,marginBottom:3}}>Consignee (Ship to)</div>
+            <div style={{fontWeight:700,fontSize:12}}>{inv.customerName}</div>
+            <div style={{fontSize:10,lineHeight:1.7}}>{inv.customerAddress}<br/><b>GSTIN/UIN : {inv.customerGST||"—"}</b><br/>State : {inv.customerState}&nbsp; Code : {inv.customerStateCode||"—"}</div>
+          </div>
+          <div style={{borderTop:bd,marginTop:6,paddingTop:6}}>
+            <div style={{fontWeight:700,fontSize:10,marginBottom:2}}>Buyer (Bill to)</div>
+            <b style={{fontSize:11}}>{inv.customerName}</b>
+            <div style={{fontSize:10,lineHeight:1.7}}>{inv.customerAddress}<br/><b>GSTIN/UIN : {inv.customerGST||"—"}</b>&nbsp; State : {inv.customerState}</div>
+          </div>
+        </td>
+        <td style={{width:"42%",border:bd,padding:0,verticalAlign:"top"}}>
+          <table style={{width:"100%",borderCollapse:"collapse"}}><tbody>
+            {[["Invoice No.",<b style={{fontSize:12}}>{inv.invoiceNo}</b>],["e-Way Bill No.",inv.eWayBill||""],["Dated",<b>{inv.date||today()}</b>],["Delivery Note",""],["Mode/Terms of Payment",inv.paymentMode||"Credit"],["Reference No. & Date",inv.refNo||""],["Buyer's Order No.",inv.orderNo||""],["Dispatch Doc No.",""],["Dispatched through",""],["Destination",inv.destination||""],["Terms of Delivery",""]].map(([k,v],i)=>(
+              <tr key={i}><td style={{border:bd,padding:"3px 7px",fontSize:10,fontWeight:600,width:"50%",background:i%2===0?"#fafafa":"#fff"}}>{k}</td><td style={{border:bd,padding:"3px 7px",fontSize:10,background:i%2===0?"#fafafa":"#fff"}}>{v}</td></tr>
+            ))}
+          </tbody></table>
+        </td>
+      </tr></tbody></table>
+      <table style={{width:"100%",borderCollapse:"collapse"}}><thead><tr>
+        <th style={{...TH,width:"4%"}}>Sl<br/>No.</th><th style={{...TH,width:"28%",textAlign:"left"}}>Description of Goods</th><th style={{...TH,width:"10%"}}>HSN/SAC</th><th style={{...TH,width:"7%"}}>GST<br/>Rate</th><th style={{...TH,width:"10%"}}>Quantity</th><th style={{...TH,width:"12%"}}>Rate</th><th style={{...TH,width:"7%"}}>Per</th><th style={{...TH,width:"15%"}}>Amount</th>
+      </tr></thead><tbody>
+        {rows.map((r,i)=>(
+          <tr key={i}><td style={{...TDc,fontWeight:700}}>{i+1}</td><td style={{...TD,fontWeight:700,fontSize:12}}>{r.name}</td><td style={TDc}>{r.hsn||company.defaultHSN||"84672100"}</td><td style={TDc}>{r.gstRate||18} %</td><td style={{...TDc,fontWeight:700}}>{fmtQ(r.qty)} Pcs</td><td style={TDr}>{Number(r.rate).toFixed(2)}</td><td style={TDc}>Pcs</td><td style={{...TDr,fontWeight:700}}>{fmt(Number(r.qty)*Number(r.rate))}</td></tr>
+        ))}
+        {[...Array(Math.max(0,5-rows.length))].map((_,i)=><tr key={"b"+i} style={{height:22}}>{[...Array(8)].map((_,j)=><td key={j} style={{border:bd,padding:"4px 6px"}}>&nbsp;</td>)}</tr>)}
+        <tr style={{background:"#f9f9f9"}}><td colSpan={4} style={{border:bd}}/><td style={{...TDc,fontWeight:700,fontSize:12,borderTop:"1.5px solid #555"}}>{fmtQ(totalQty)} Pcs</td><td style={{border:bd,borderTop:"1.5px solid #555"}}/><td style={{border:bd,borderTop:"1.5px solid #555"}}/><td style={{...TDr,fontWeight:700,borderTop:"1.5px solid #555",fontSize:12}}>{sub>0?fmt(sub):""}</td></tr>
+        {isIntra?(<><tr><td colSpan={6} style={{...TD,textAlign:"right",fontStyle:"italic",fontWeight:700,background:"#fffbf0"}}>Output CGST @9%</td><td style={{...TDc,background:"#fffbf0",fontWeight:700}}>9 %</td><td style={{...TDr,background:"#fffbf0",fontWeight:700}}>{fmt(cgst)}</td></tr><tr><td colSpan={6} style={{...TD,textAlign:"right",fontStyle:"italic",fontWeight:700,background:"#fffbf0"}}>Output SGST @9%</td><td style={{...TDc,background:"#fffbf0",fontWeight:700}}>9 %</td><td style={{...TDr,background:"#fffbf0",fontWeight:700}}>{fmt(sgst)}</td></tr></>):(<tr><td colSpan={6} style={{...TD,textAlign:"right",fontStyle:"italic",fontWeight:700,background:"#fffbf0"}}>Output IGST @18%</td><td style={{...TDc,background:"#fffbf0",fontWeight:700}}>18 %</td><td style={{...TDr,background:"#fffbf0",fontWeight:700}}>{fmt(igst)}</td></tr>)}
+        {roundOff!==0&&<tr><td colSpan={7} style={{...TDr,fontStyle:"italic"}}>Round Off</td><td style={TDr}>{roundOff>0?"+":""}{roundOff.toFixed(2)}</td></tr>}
+      </tbody><tfoot><tr style={{background:"#efefef"}}><td colSpan={4} style={{border:bd,padding:"5px 8px",fontWeight:700,fontSize:12,textAlign:"center"}}>Total</td><td style={{border:bd,padding:"5px 6px",fontWeight:700,textAlign:"center"}}>{fmtQ(totalQty)} Pcs</td><td style={{border:bd}}/><td style={{border:bd}}/><td style={{border:bd,padding:"5px 6px",fontWeight:700,fontSize:13,textAlign:"right"}}>₹ {fmt(grand)}</td></tr></tfoot></table>
+      <table style={{width:"100%",borderCollapse:"collapse"}}><tbody><tr><td style={{border:bd,padding:"5px 8px",background:"#fafafa"}}><span style={{fontWeight:700,fontSize:10}}>Amount Chargeable (in words)</span><br/><span style={{fontStyle:"italic",fontWeight:600,fontSize:12}}>{n2w(grand)}</span><span style={{float:"right",fontSize:9,color:"#666"}}>E. &amp; O.E</span></td></tr></tbody></table>
+      <table style={{width:"100%",borderCollapse:"collapse"}}><thead><tr><th style={{...TH}} rowSpan={2}>HSN/SAC</th><th style={{...TH}} rowSpan={2}>Taxable Value</th>{isIntra?<><th style={{...TH}} colSpan={2}>Central Tax</th><th style={{...TH}} colSpan={2}>State Tax</th></>:<th style={{...TH}} colSpan={2}>Integrated Tax</th>}<th style={{...TH}} rowSpan={2}>Total Tax Amount</th></tr><tr><th style={TH}>Rate</th><th style={TH}>Amount</th>{isIntra&&<><th style={TH}>Rate</th><th style={TH}>Amount</th></>}</tr></thead><tbody>
+        {hsnRows.map((h,i)=>(<tr key={i}><td style={TDc}>{h.hsn}</td><td style={TDr}>{fmt(h.taxable)}</td><td style={TDc}>{isIntra?"9%":"18%"}</td><td style={TDr}>{fmt(isIntra?h.taxable*0.09:h.taxable*0.18)}</td>{isIntra&&<><td style={TDc}>9%</td><td style={TDr}>{fmt(h.taxable*0.09)}</td></>}<td style={{...TDr,fontWeight:700}}>{fmt(h.taxable*0.18)}</td></tr>))}
+        <tr style={{background:"#efefef",fontWeight:700}}><td style={{...TD,fontWeight:700}}>Total</td><td style={TDr}>{fmt(taxBase)}</td><td style={TDc}/><td style={TDr}>{fmt(isIntra?cgst:igst)}</td>{isIntra&&<><td style={TDc}/><td style={TDr}>{fmt(sgst)}</td></>}<td style={{...TDr,fontWeight:700}}>{fmt(isIntra?cgst+sgst:igst)}</td></tr>
+      </tbody></table>
+      <table style={{width:"100%",borderCollapse:"collapse"}}><tbody><tr><td style={{border:bd,padding:"4px 8px",background:"#fafafa",fontSize:10}}><b>Tax Amount (in words) : </b><em>{n2w(isIntra?cgst+sgst:igst)}</em></td></tr></tbody></table>
+      <table style={{width:"100%",borderCollapse:"collapse"}}><tbody><tr>
+        <td style={{border:bd,padding:"8px 10px",verticalAlign:"top",width:"55%"}}>
+          <div style={{fontSize:10,marginBottom:4}}><b>Remarks : </b>{inv.remarks||""}</div>
+          <div style={{fontSize:10}}><b>Company's PAN : </b>{company.pan}</div>
+          <div style={{marginTop:10,fontSize:9.5,lineHeight:1.7}}><b>Terms &amp; Conditions :</b><br/>1. Interest @ 24% p.a will be levied on payments delayed beyond the due date.<br/>2. Goods once sold shall not be taken back.</div>
+        </td>
+        <td style={{border:bd,padding:"8px 10px",verticalAlign:"top"}}>
+          <div style={{fontSize:10,lineHeight:1.8}}><b>Company's Bank Details</b><br/>Bank Name : {company.bankName}<br/>A/c No. : {company.accountNo}<br/>Branch &amp; IFS Code : {company.ifsc}</div>
+          <div style={{marginTop:18,textAlign:"right",fontSize:10}}><div style={{fontWeight:700}}>for {company.name}</div><div style={{marginTop:28,paddingTop:4,borderTop:"1px solid #999",fontSize:10,display:"inline-block",minWidth:140,textAlign:"center"}}>Authorised Signatory</div></div>
+        </td>
+      </tr></tbody></table>
+      <div style={{textAlign:"center",marginTop:6,fontSize:9,color:"#666",padding:"4px",borderTop:"1px solid #ccc"}}>This is a Computer Generated Invoice</div>
+    </div>
+  );
+}
+
+// ── REPORTS SECTION ───────────────────────────────────────────────────────────
+function Reports({items,txns,invList}){
+  const [period,sP]=useState("month");
+  const now=new Date();
+  const filterDate=t=>{
+    const d=new Date(t.date.split(",")[0].split("/").reverse().join("-")||Date.now());
+    if(period==="week"){const w=new Date();w.setDate(w.getDate()-7);return d>=w;}
+    if(period==="month")return d.getMonth()===now.getMonth()&&d.getFullYear()===now.getFullYear();
+    if(period==="year")return d.getFullYear()===now.getFullYear();
+    return true;
+  };
+  const saleTxns=txns.filter(t=>t.type==="OUT"&&filterDate(t));
+  const purTxns=txns.filter(t=>t.type==="IN"&&filterDate(t));
+  const saleInvs=invList.filter(iv=>iv.type==="sale");
+  const totalSaleVal=saleInvs.reduce((s,iv)=>s+(iv.grandTotal||0),0);
+  const itemSales={};
+  saleTxns.forEach(t=>{if(!itemSales[t.itemName])itemSales[t.itemName]={name:t.itemName,qty:0};itemSales[t.itemName].qty+=t.qty;});
+  const topItems=Object.values(itemSales).sort((a,b)=>b.qty-a.qty).slice(0,8);
+  const lowStock=items.filter(i=>i.qty<=(i.reorderQty||5)&&i.qty>0);
+  const outStock=items.filter(i=>i.qty===0);
+  const catBreak={};
+  items.forEach(i=>{const c=i.category||"Other";if(!catBreak[c])catBreak[c]={cat:c,count:0,totalQty:0};catBreak[c].count++;catBreak[c].totalQty+=i.qty;});
+  const catList=Object.values(catBreak).sort((a,b)=>b.count-a.count);
+  const catColors=["#008060","#006FBB","#E67E22","#9B59B6","#E74C3C","#1ABC9C","#F39C12","#2980B9"];
+
+  return(
+    <div style={{padding:14,animation:"slideIn 0.3s ease"}}>
+      <div style={{fontSize:16,fontWeight:700,marginBottom:4,color:"var(--text)",letterSpacing:"-0.3px"}}>Analytics</div>
+      {/* Period filter */}
+      <div style={{display:"flex",background:"var(--surface)",borderRadius:8,padding:3,marginBottom:14,gap:2,border:"1px solid var(--border)"}}>
+        {[["week","Week"],["month","Month"],["year","Year"],["all","All"]].map(([k,l])=>(
+          <button key={k} onClick={()=>sP(k)} style={{flex:1,padding:"7px 4px",borderRadius:6,border:"none",background:period===k?"var(--green)":"transparent",color:period===k?"#fff":"var(--text2)",fontWeight:600,fontSize:12,cursor:"pointer",transition:"all 0.15s"}}>{l}</button>
+        ))}
+      </div>
+
+      {/* Summary stat cards */}
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginBottom:12}}>
+        {[
+          {label:"Units Sold",val:fmtQ(saleTxns.reduce((s,t)=>s+t.qty,0)),sub:"OUT transactions",icon:"📤",color:"var(--green)",bg:"var(--green-light)"},
+          {label:"Units Purchased",val:fmtQ(purTxns.reduce((s,t)=>s+t.qty,0)),sub:"IN transactions",icon:"📥",color:"var(--blue)",bg:"var(--blue-light)"},
+          {label:"Invoice Value",val:`₹${(totalSaleVal/1000).toFixed(1)}K`,sub:"all time",icon:"🧾",color:"#E67E22",bg:"var(--amber-light)"},
+          {label:"Total SKUs",val:items.length,sub:`${outStock.length} out of stock`,icon:"📦",color:outStock.length>0?"var(--red)":"var(--green)",bg:outStock.length>0?"var(--red-light)":"var(--green-light)"}
+        ].map((s,i)=>(
+          <div key={s.label} style={{background:"var(--surface)",borderRadius:10,padding:"14px 12px",border:"1px solid var(--border)",animation:`popIn 0.25s ease ${i*0.06}s both`}}>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:6}}>
+              <div style={{fontSize:10,fontWeight:600,color:"var(--text3)",textTransform:"uppercase",letterSpacing:"0.5px"}}>{s.label}</div>
+              <div style={{width:28,height:28,borderRadius:7,background:s.bg,display:"flex",alignItems:"center",justifyContent:"center",fontSize:14}}>{s.icon}</div>
+            </div>
+            <div style={{fontSize:22,fontWeight:700,color:s.color,lineHeight:1,letterSpacing:"-0.5px"}}>{s.val}</div>
+            <div style={{fontSize:10,color:"var(--text3)",marginTop:4}}>{s.sub}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* Stock Alerts */}
+      {(lowStock.length>0||outStock.length>0)&&(
+        <Card style={{marginBottom:12,overflow:"hidden"}}>
+          <div style={{background:"var(--red-light)",borderBottom:"1px solid var(--border)",padding:"10px 14px",display:"flex",alignItems:"center",gap:8}}>
+            <span style={{fontSize:14}}>⚠️</span>
+            <span style={{fontSize:12,fontWeight:700,color:"var(--red)"}}>Stock Alerts — {outStock.length+lowStock.length} items need attention</span>
+          </div>
+          <div style={{padding:"8px 0"}}>
+            {outStock.slice(0,4).map(i=>(
+              <div key={i.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"7px 14px",borderBottom:"1px solid var(--border)"}}>
+                <div><div style={{fontSize:12,fontWeight:600,color:"var(--text)"}}>{i.name}</div><div style={{fontSize:10,color:"var(--text3)"}}>{i.category}</div></div>
+                <span style={{background:"var(--red-light)",color:"var(--red)",fontWeight:700,fontSize:10,borderRadius:4,padding:"2px 8px",border:"1px solid #f5c6c0"}}>Out of Stock</span>
+              </div>
+            ))}
+            {lowStock.slice(0,4).map(i=>(
+              <div key={i.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"7px 14px",borderBottom:"1px solid var(--border)"}}>
+                <div><div style={{fontSize:12,fontWeight:600,color:"var(--text)"}}>{i.name}</div><div style={{fontSize:10,color:"var(--text3)"}}>{i.category}</div></div>
+                <span style={{background:"var(--amber-light)",color:"#B8600A",fontWeight:700,fontSize:10,borderRadius:4,padding:"2px 8px",border:"1px solid #f5d9a0"}}>{fmtQ(i.qty)} left</span>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+
+      {/* Top Moving Items */}
+      {topItems.length>0&&(
+        <Card style={{marginBottom:12,overflow:"hidden"}}>
+          <div style={{borderBottom:"1px solid var(--border)",padding:"10px 14px"}}>
+            <div style={{fontSize:12,fontWeight:700,color:"var(--text)"}}>🏆 Top Moving Items</div>
+          </div>
+          <div style={{padding:"10px 14px"}}>
+            {topItems.map((it,i)=>{
+              const pct=Math.round((it.qty/topItems[0].qty)*100);
+              return(
+                <div key={it.name} style={{marginBottom:10}}>
+                  <div style={{display:"flex",justifyContent:"space-between",marginBottom:4}}>
+                    <span style={{fontSize:12,fontWeight:500,color:"var(--text)"}}><span style={{color:"var(--text3)",marginRight:5}}>#{i+1}</span>{it.name}</span>
+                    <span style={{fontSize:11,color:"var(--green)",fontWeight:700,fontFamily:"'DM Mono',monospace"}}>{fmtQ(it.qty)} pcs</span>
+                  </div>
+                  <div style={{background:"var(--border)",borderRadius:3,height:4,overflow:"hidden"}}>
+                    <div style={{height:"100%",width:`${pct}%`,background:"var(--green)",borderRadius:3,transition:"width 0.6s ease"}}/>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      )}
+
+      {/* Category Breakdown */}
+      <Card style={{marginBottom:12,overflow:"hidden"}}>
+        <div style={{borderBottom:"1px solid var(--border)",padding:"10px 14px"}}>
+          <div style={{fontSize:12,fontWeight:700,color:"var(--text)"}}>📂 Category Breakdown</div>
+        </div>
+        <div style={{padding:"4px 0"}}>
+          {catList.map((c,i)=>(
+            <div key={c.cat} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"8px 14px",borderBottom:i<catList.length-1?"1px solid var(--border)":"none"}}>
+              <div style={{display:"flex",alignItems:"center",gap:8}}>
+                <div style={{width:8,height:8,borderRadius:"50%",background:catColors[i%catColors.length]}}/>
+                <span style={{fontSize:12,fontWeight:500,color:"var(--text)"}}>{c.cat}</span>
+              </div>
+              <div style={{display:"flex",gap:12,fontSize:11}}>
+                <span style={{color:"var(--text3)"}}>{c.count} SKUs</span>
+                <span style={{color:"var(--green)",fontWeight:600,fontFamily:"'DM Mono',monospace"}}>{fmtQ(c.totalQty)} pcs</span>
+              </div>
+            </div>
+          ))}
+          {catList.length===0&&<div style={{textAlign:"center",color:"var(--text3)",padding:"24px",fontSize:12}}>No inventory data yet</div>}
+        </div>
+      </Card>
+
+      {/* Recent Activity */}
+      <Card style={{overflow:"hidden"}}>
+        <div style={{borderBottom:"1px solid var(--border)",padding:"10px 14px"}}>
+          <div style={{fontSize:12,fontWeight:700,color:"var(--text)"}}>🕐 Recent Activity</div>
+        </div>
+        <div style={{padding:"4px 0"}}>
+          {txns.slice(0,10).map((t,i)=>(
+            <div key={t.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"8px 14px",borderBottom:i<9?"1px solid var(--border)":"none"}}>
+              <div>
+                <div style={{fontSize:12,fontWeight:500,color:"var(--text)"}}>{t.itemName}</div>
+                <div style={{fontSize:10,color:"var(--text3)"}}>{t.note||"—"} · {t.date}</div>
+              </div>
+              <span style={{background:t.type==="IN"?"var(--green-light)":"var(--red-light)",color:t.type==="IN"?"var(--green)":"var(--red)",fontWeight:700,fontSize:11,borderRadius:5,padding:"2px 9px"}}>{t.type==="IN"?"+":"-"}{fmtQ(t.qty)}</span>
+            </div>
+          ))}
+          {txns.length===0&&<div style={{textAlign:"center",color:"var(--text3)",padding:"24px",fontSize:12}}>No activity yet</div>}
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+// ── MAIN APP ══════════════════════════════════════════════════════════════════
+export default function App(){
+  const [splash,  sS]  = useState(true);
+  const [items,   sI]  = useState([]);
+  const [txns,    sT]  = useState([]);
+  const [invList, sIL] = useState([]);
+  const [cats,    sC]  = useState(["Machine","Armature","Field","Blade","Drill","Carbon","Gear","Other"]);
+  const [parties, sPar]= useState([]);
+  const [tab,     sTab]= useState("dashboard");
+  const [search,  sSr] = useState("");
+  const [selCat,  sSC] = useState("All");
+  const [saving,  sSav]= useState(false);
+  const [toast,   sTo] = useState(null);
+  const [loaded,  sL]  = useState(false);
+  const [subTab,  sST] = useState("sale");
+  const [showInv, sSI] = useState(false);
+  const [dling,   sD]  = useState(false);
+  const [viewInv, sVI] = useState(null);
+  const [iHTab,   sIH] = useState("sale");
+  const [editCo,  sEC] = useState(false);
+  const [newCat,  sNC] = useState("");
+  const [editItem,sEI] = useState(null);   // item being edited
+  const [confirmDel,sCDel] = useState(false); // confirm delete state
+  const [showPar, sSP] = useState(false);  // party book modal
+  const [editPar, sEP] = useState(null);   // party being edited
+  const [parForm, sPF] = useState({name:"",type:"customer",address:"",gstin:"",state:"",phone:""});
+  const [importModal,sIM]=useState(false);
+  const [importText,sIT]=useState("");
+  const [invCounter,sIC]=useState(1);         // auto invoice number
+  const [showLedger,sSL]=useState(false);     // party ledger modal
+  const [ledgerParty,sLP]=useState(null);     // selected party for ledger
+  const [showChallan,sSCh]=useState(false);   // challan modal
+  const [challan,sCh]=useState({no:"",date:today(),toName:"",toAddress:"",items:[{id:uid(),name:"",qty:"",unit:"Pcs"}],remarks:""});
+  const [showCalc,sSCa]=useState(false);      // GST calculator
+  const [calcAmt,sCA]=useState("");           // calc input
+  const [calcType,sCT]=useState("intra");     // intra/inter
+  const [invSearch,sIS]=useState("");         // invoice history search
+  const [editInv,sEInv]=useState(null);       // invoice being edited
+  const [showBackup,sSBk]=useState(false);    // backup modal
+
+  const [company,sComp]=useState({name:"SLA INTERNATIONAL",address:"OFF: E-311 BASEMENT, EAST OF KAILASH, NEW DELHI-110065",gstin:"07AFFPK9475F1Z5",state:"Delhi, Code : 07",email:"slaim29@rediffmail.com",pan:"AFFPK9475F",defaultHSN:"84672100",bankName:"Kotak Bank",accountNo:"1846669565",ifsc:"KKBK0004663",accountName:"",swift:""});
+
+  const EI=()=>({id:uid(),itemId:"",name:"",hsn:"",qty:"",rate:"",gstRate:18});
+  const [inv,sInv]=useState({invoiceNo:"",date:today(),customerName:"",customerAddress:"",customerGST:"",customerState:"",customerStateCode:"",stateType:"intra",paymentMode:"Credit",orderNo:"",destination:"",remarks:"",eWayBill:"",refNo:"",items:[EI(),EI(),EI()],type:"sale"});
+  // sync invoice number with counter whenever counter changes
+  useEffect(()=>{ sInv(v=>({...v,invoiceNo:String(invCounter)})); },[invCounter]);
+
+  const ER=()=>({id:uid(),itemId:"",qty:""});
+  const [txnParty,sTxP]=useState("");
+  const [rows,sRows]=useState([ER()]);
+  const [txnTab,sTxT]=useState("out");
+  const [form,sFrm]=useState({code:"",name:"",unit:"Pcs",qty:"",category:"Machine",buyPrice:"",sellPrice:"",reorderQty:"5"});
+
+  useEffect(()=>{
+    (async()=>{
+      const i=await loadData(STORAGE_KEY),t=await loadData(TXN_KEY),c=await loadData(SETTINGS_KEY),iv=await loadData(INVOICES_KEY),ct=await loadData(CATS_KEY),pa=await loadData(PARTIES_KEY),ic=await loadData(INV_CTR_KEY);
+      if(i)sI(i);if(t)sT(t);if(c)sComp(c);if(iv)sIL(iv);if(ct)sC(ct);if(pa)sPar(pa);if(ic)sIC(ic);
+      setTimeout(()=>sL(true),200);
+    })();
+  },[]);
+
+  const persist=useCallback(async(ni,nt)=>{sSav(true);await Promise.all([saveData(STORAGE_KEY,ni),saveData(TXN_KEY,nt||txns)]);sSav(false);},[txns]);
+  const showToast=(msg,ok=true)=>{sTo({msg,ok});setTimeout(()=>sTo(null),3200);};
+
+  const catColors=["#6366f1","#22c55e","#f97316","#06b6d4","#ec4899","#a855f7","#eab308","#14b8a6","#f43f5e","#3b82f6"];
+  const catColor=c=>{const idx=cats.findIndex(x=>x.toLowerCase()===c?.toLowerCase());return catColors[idx>=0?idx%catColors.length:catColors.length-1]||"#6366f1";};
+
+  // ── Add Category ────────────────────────────────────────────────────────────
+  const addCat=async(name)=>{
+    const nc=name||newCat.trim();
+    if(!nc)return;
+    const exists=cats.find(c=>c.toLowerCase()===nc.toLowerCase());
+    if(!exists){const updated=[...cats,nc];sC(updated);await saveData(CATS_KEY,updated);}
+    sNC("");return exists?cats.find(c=>c.toLowerCase()===nc.toLowerCase()):nc;
+  };
+
+  // ── Add Item ────────────────────────────────────────────────────────────────
+  const handleAddItem=async()=>{
+    if(!form.name.trim())return showToast("Item name required!",false);
+    const it={id:uid(),code:form.code.trim()||`ITM${Date.now().toString().slice(-5)}`,name:form.name.trim().toUpperCase(),unit:form.unit,qty:Number(form.qty)||0,category:form.category||"Other",buyPrice:Number(form.buyPrice)||0,sellPrice:Number(form.sellPrice)||0,reorderQty:Number(form.reorderQty)||5};
+    const upd=[...items,it];sI(upd);await persist(upd,txns);
+    sFrm({code:"",name:"",unit:"Pcs",qty:"",category:form.category,buyPrice:"",sellPrice:"",reorderQty:"5"});
+    showToast(`✅ "${it.name}" added to ${it.category}!`);
+  };
+
+  // ── Edit Item ───────────────────────────────────────────────────────────────
+  const handleSaveEdit=async()=>{
+    if(!editItem.name.trim())return showToast("Name required!",false);
+    const upd=items.map(i=>i.id===editItem.id?{...i,...editItem,name:editItem.name.toUpperCase()}:i);
+    sI(upd);await persist(upd,txns);sEI(null);showToast("✅ Item updated!");
+  };
+  const handleDeleteItem=async(id)=>{
+    const upd=items.filter(i=>i.id!==id);
+    sI(upd);await persist(upd,txns);sEI(null);
+    showToast("🗑️ Item deleted.");
+  };
+
+  // ── Stock IN/OUT ────────────────────────────────────────────────────────────
+  const updateRow=(id,f,v)=>sRows(rows.map(r=>r.id===id?{...r,[f]:v}:r));
+  const resetRows=()=>{sTxP("");sRows([ER()]);};
+  const handleConfirm=async(type)=>{
+    const filled=rows.filter(r=>r.itemId&&r.qty);
+    if(!filled.length)return showToast("Select at least one item!",false);
+    if(type==="OUT")for(const r of filled){const it=items.find(i=>i.id===r.itemId);if(Number(r.qty)>it.qty)return showToast(`❌ Only ${fmtQ(it.qty)} left for "${it.name}"`,false);}
+    let upd=[...items];const newT=[];const gid=uid();
+    for(const r of filled){
+      const idx=upd.findIndex(i=>i.id===r.itemId),it=upd[idx],qty=Number(r.qty);
+      const bal=type==="IN"?it.qty+qty:it.qty-qty;
+      upd[idx]={...it,qty:bal};
+      newT.push({id:uid(),groupId:gid,itemId:it.id,itemName:it.name,itemCode:it.code,type,qty,note:txnParty,date:nowStr(),balance:bal});
+    }
+    const updT=[...newT,...txns];sI(upd);sT(updT);await persist(upd,updT);resetRows();
+    showToast(`${type==="IN"?"📥":"📤"} ${filled.length} item(s) updated${txnParty?` — ${txnParty}`:""}`);
+  };
+
+  // ── Party Book ──────────────────────────────────────────────────────────────
+  const savePary=async()=>{
+    if(!parForm.name.trim())return showToast("Party name required!",false);
+    let upd;
+    if(editPar){upd=parties.map(p=>p.id===editPar?{...p,...parForm}:p);}
+    else{upd=[...parties,{...parForm,id:uid(),name:parForm.name.trim()}];}
+    sPar(upd);await saveData(PARTIES_KEY,upd);sEP(null);sPF({name:"",type:"customer",address:"",gstin:"",state:"",phone:""});
+    showToast(`✅ Party "${parForm.name.trim()}" saved!`);
+  };
+  const deleteParty=async(id)=>{const upd=parties.filter(p=>p.id!==id);sPar(upd);await saveData(PARTIES_KEY,upd);showToast("Deleted.");};
+
+  // ── Backup & Restore ────────────────────────────────────────────────────────
+  const handleBackup=()=>{
+    const data={items,txns,invList,cats,parties,company,invCounter,exportedAt:nowStr(),version:"v3"};
+    const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement("a");
+    a.href=url;a.download=`DesignOrbit-Backup-${today()}.json`;a.style.display="none";
+    document.body.appendChild(a);a.click();
+    setTimeout(()=>{document.body.removeChild(a);URL.revokeObjectURL(url);},500);
+    showToast("✅ Backup downloaded! Keep it safe.");
+  };
+  const handleRestore=async(e)=>{
+    const file=e.target.files[0]; if(!file) return;
+    try{
+      const text=await file.text();
+      const data=JSON.parse(text);
+      if(!data.items||!data.version) return showToast("❌ Invalid backup file!",false);
+      if(data.items) { sI(data.items); await saveData(STORAGE_KEY,data.items); }
+      if(data.txns)  { sT(data.txns);  await saveData(TXN_KEY,data.txns); }
+      if(data.invList){ sIL(data.invList); await saveData(INVOICES_KEY,data.invList); }
+      if(data.cats)  { sC(data.cats);  await saveData(CATS_KEY,data.cats); }
+      if(data.parties){ sPar(data.parties); await saveData(PARTIES_KEY,data.parties); }
+      if(data.company){ sComp(data.company); await saveData(SETTINGS_KEY,data.company); }
+      if(data.invCounter){ sIC(data.invCounter); await saveData(INV_CTR_KEY,data.invCounter); }
+      showToast(`✅ Restored! ${data.items?.length||0} items, ${data.invList?.length||0} invoices loaded.`);
+      sSBk(false);
+    }catch(err){ showToast("❌ Restore failed — check file",false); }
+  };
+
+  // ── GST Calculator ──────────────────────────────────────────────────────────
+  const calcBase=Number(calcAmt)||0;
+  const calcTax=calcBase*0.18;
+  const calcCGST=calcBase*0.09, calcSGST=calcBase*0.09, calcIGST=calcBase*0.18;
+  const calcTotal=calcBase+calcTax;
+  // reverse calc: if user types total inclusive amount
+  const calcBaseFromTotal=calcBase/(1.18);
+  const calcTaxFromTotal=calcBase-calcBaseFromTotal;
+
+  // ── Invoice ─────────────────────────────────────────────────────────────────
+  const updII=(id,f,v)=>sInv(iv=>({...iv,items:iv.items.map(r=>r.id===id?{...r,[f]:v}:r)}));
+  const invRows=inv.items.filter(r=>r.name&&r.qty&&r.rate);
+  const isIntra=inv.stateType==="intra";
+  const sub=invRows.reduce((s,r)=>s+(Number(r.qty)*Number(r.rate)),0);
+  const tax=sub*0.18,cgst=isIntra?tax/2:0,sgst=isIntra?tax/2:0,igst=isIntra?0:tax;
+  const grand=sub+tax;
+  const resetInv=()=>sInv({invoiceNo:"",date:today(),customerName:"",customerAddress:"",customerGST:"",customerState:"",customerStateCode:"",stateType:"intra",paymentMode:"Credit",orderNo:"",destination:"",remarks:"",eWayBill:"",refNo:"",items:[EI(),EI(),EI()],type:subTab});
+  const handleGenerate=async()=>{
+    if(!inv.customerName)return showToast("Customer name required!",false);
+    if(!invRows.length)return showToast("Add at least one item!",false);
+    if(!inv.invoiceNo)return showToast("Invoice number required!",false);
+    let upd=[...items];const newT=[];const gid=uid();
+    if(subTab==="sale"){
+      for(const r of invRows){const idx=upd.findIndex(i=>i.id===r.itemId);if(idx>=0){const it=upd[idx],qty=Number(r.qty);if(qty>it.qty){showToast(`❌ Insufficient stock for "${it.name}"`,false);return;}const bal=it.qty-qty;upd[idx]={...it,qty:bal};newT.push({id:uid(),groupId:gid,itemId:it.id,itemName:it.name,itemCode:it.code,type:"OUT",qty,note:inv.customerName,date:nowStr(),balance:bal,invoiceNo:inv.invoiceNo});}}
+    } else {
+      for(const r of invRows){const idx=upd.findIndex(i=>i.id===r.itemId);if(idx>=0){const it=upd[idx],qty=Number(r.qty),bal=it.qty+qty;upd[idx]={...it,qty:bal};newT.push({id:uid(),groupId:gid,itemId:it.id,itemName:it.name,itemCode:it.code,type:"IN",qty,note:inv.customerName,date:nowStr(),balance:bal,invoiceNo:inv.invoiceNo});}}
+    }
+    const updT=[...newT,...txns];sI(upd);sT(updT);
+    const si={...inv,type:subTab,savedAt:nowStr(),grandTotal:grand,id:uid()};
+    const updIL=[si,...invList];sIL(updIL);
+    const newCtr=invCounter+1; sIC(newCtr);
+    await Promise.all([saveData(STORAGE_KEY,upd),saveData(TXN_KEY,updT),saveData(INVOICES_KEY,updIL),saveData(INV_CTR_KEY,newCtr)]);
+    sSI(true);showToast(`🧾 Invoice #${inv.invoiceNo} saved!`);
+  };
+
+  const handleDownload=async()=>{
+    sD(true);
+    const docEl=document.getElementById("INV_DOC");
+    if(!docEl){sD(false);showToast("Invoice not visible!",false);return;}
+    try{
+      const ivData=inv;
+      const fileName=`Invoice-${ivData.invoiceNo||"draft"}-${ivData.customerName||"customer"}.pdf`.replace(/[^a-zA-Z0-9.\-_]/g,"_");
+      const html=`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Invoice ${ivData.invoiceNo}</title><style>
+        *{box-sizing:border-box;margin:0;padding:0;}
+        body{font-family:Arial,Helvetica,sans-serif;background:#fff;color:#111;}
+        table{border-collapse:collapse;width:100%;}
+        @page{size:A4 portrait;margin:8mm;}
+        @media print{
+          html,body{width:210mm;height:297mm;print-color-adjust:exact;-webkit-print-color-adjust:exact;}
+          button{display:none!important;}
+        }
+      </style></head><body onload="window.print()">${docEl.outerHTML}</body></html>`;
+      const blob=new Blob([html],{type:"text/html;charset=utf-8"});
+      const url=URL.createObjectURL(blob);
+      // Direct download link — triggers browser Save As dialog
+      const a=document.createElement("a");
+      a.href=url;
+      a.download=fileName;
+      a.style.display="none";
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(()=>{document.body.removeChild(a);URL.revokeObjectURL(url);sD(false);showToast(`📄 Downloaded! Open the file and press Ctrl+P → Save as PDF`);},500);
+    }catch(e){sD(false);showToast("Error downloading",false);}
+  };
+
+  // ── Excel / CSV Import ──────────────────────────────────────────────────────
+  const handleImport=async()=>{
+    const lines=importText.trim().split("\n").filter(l=>l.trim());
+    if(!lines.length)return showToast("Paste your data first!",false);
+    let added=0,skipped=0;
+    const newItems=[...items];
+    for(const line of lines){
+      const cols=line.split(/[,\t]/).map(c=>c.trim().replace(/^"|"$/g,""));
+      if(cols.length<1)continue;
+      const name=cols[0]?.toUpperCase();
+      const code=cols[1]||`ITM${Date.now().toString().slice(-5)+Math.random().toString(36).slice(2,4)}`;
+      const qty=Number(cols[2])||0;
+      const category=cols[3]||"Other";
+      const buyPrice=Number(cols[4])||0;
+      const sellPrice=Number(cols[5])||0;
+      if(!name){skipped++;continue;}
+      if(newItems.find(i=>i.name===name)){skipped++;continue;}
+      newItems.push({id:uid(),name,code,qty,category,unit:"Pcs",buyPrice,sellPrice,reorderQty:5});
+      added++;
+      // auto-add category if new
+      if(!cats.find(c=>c.toLowerCase()===category.toLowerCase())){
+        const updC=[...cats,category];sC(updC);await saveData(CATS_KEY,updC);
+      }
+    }
+    sI(newItems);await persist(newItems,txns);sIM(false);sIT("");
+    showToast(`✅ Imported ${added} items! ${skipped>0?`(${skipped} skipped - duplicate/empty)`:""}`,added>0);
+  };
+
+  // ── filtered ────────────────────────────────────────────────────────────────
+  const allCats=["All",...cats];
+  const filtered=items.filter(i=>{
+    const matchS=i.name.toLowerCase().includes(search.toLowerCase())||i.code.toLowerCase().includes(search.toLowerCase());
+    const matchC=selCat==="All"||(i.category||"Other").toLowerCase()===selCat.toLowerCase();
+    return matchS&&matchC;
+  });
+  const saleInvs=invList.filter(iv=>iv.type==="sale");
+  const purInvs=invList.filter(iv=>iv.type==="purchase");
+  const lowStockCount=items.filter(i=>i.qty>0&&i.qty<=(i.reorderQty||5)).length;
+  const outStockCount=items.filter(i=>i.qty===0).length;
+
+  const INP={width:"100%",background:"var(--surface)",border:"1.5px solid var(--border2)",borderRadius:8,padding:"10px 13px",color:"var(--text)",fontSize:13,outline:"none",marginBottom:10,transition:"border-color 0.15s",fontFamily:"'DM Sans',sans-serif"};
+  const LBL={fontSize:11,color:"var(--text3)",marginBottom:5,display:"block",fontWeight:600,letterSpacing:"0.2px"};
+  const fi=e=>e.target.style.borderColor="var(--green)",fo=e=>e.target.style.borderColor="var(--border2)";
+
+  const NAV=[{id:"dashboard",icon:"📦",label:"Inventory"},{id:"transaction",icon:"🔄",label:"IN/OUT"},{id:"invoice",icon:"🧾",label:"Invoice"},{id:"inv-history",icon:"📑",label:"History"},{id:"reports",icon:"📊",label:"Reports"},{id:"add-item",icon:"➕",label:"Add SKU"}];
+
+  return(
+    <>
+      <style>{CSS}</style>
+      {splash&&<Splash onDone={()=>sS(false)}/>}
+      {toast&&<div style={{position:"fixed",top:16,left:"50%",background:toast.ok?"var(--green)":"var(--red)",color:"#fff",padding:"10px 20px",borderRadius:8,fontSize:13,fontWeight:600,zIndex:300,boxShadow:"var(--shadow-lg)",maxWidth:"92vw",animation:"toastIn 0.2s ease",transform:"translateX(-50%)"}}>{toast.msg}</div>}
+
+      <div style={{fontFamily:"'DM Sans',sans-serif",background:"var(--bg)",minHeight:"100vh",color:"var(--text)",maxWidth:520,margin:"0 auto",paddingBottom:90,opacity:loaded?1:0,transition:"opacity 0.4s"}}>
+
+        {/* HEADER */}
+        <div style={{background:"var(--surface)",padding:"10px 14px 8px",borderBottom:"1px solid var(--border)",position:"sticky",top:0,zIndex:10}}>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
+            <div style={{display:"flex",alignItems:"center",gap:9}}>
+              <div style={{width:30,height:30,borderRadius:8,background:"var(--green)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:15}}>📦</div>
+              <div>
+                <div style={{fontSize:15,fontWeight:700,letterSpacing:"-0.3px",color:"var(--text)"}}>DesignOrbit</div>
+                <div style={{fontSize:9,color:"var(--text3)",letterSpacing:"1px",fontWeight:500}}>INVENTORY · BILLING</div>
+              </div>
+            </div>
+            <div style={{display:"flex",alignItems:"center",gap:6}}>
+              <span style={{fontSize:10,background:saving?"var(--amber-light)":"var(--green-light)",color:saving?"#B8600A":"var(--green)",padding:"3px 9px",borderRadius:20,fontWeight:600,border:`1px solid ${saving?"var(--amber)":"#b2dfd6"}`,animation:saving?"pulse 1s infinite":"none"}}>{saving?"Saving…":"✓ Saved"}</span>
+            </div>
+          </div>
+          <div style={{display:"flex",gap:5,overflowX:"auto",scrollbarWidth:"none",WebkitOverflowScrolling:"touch"}}>
+            {[
+              {label:"👥 Parties",onClick:()=>sSP(true),color:"#5C6AC4"},
+              {label:"📋 Ledger",onClick:()=>sSL(true),color:"var(--green)"},
+              {label:"🧮",onClick:()=>sSCa(true),color:"#E67E22"},
+              {label:"🚚",onClick:()=>sSCh(true),color:"var(--blue)"},
+              {label:"⚙️",onClick:()=>sEC(true),color:"var(--text2)"},
+              {label:"💾",onClick:()=>sSBk(true),color:"var(--text2)"},
+            ].map(b=>(
+              <button key={b.label} onClick={b.onClick} style={{flexShrink:0,background:"var(--surface2)",border:"1px solid var(--border)",color:b.color,borderRadius:7,padding:"5px 11px",fontSize:11,fontWeight:600,cursor:"pointer",whiteSpace:"nowrap"}}>{b.label}</button>
+            ))}
+          </div>
+        </div>
+
+        {/* COMPANY MODAL */}
+        {editCo&&(
+          <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.55)",zIndex:200,display:"flex",alignItems:"flex-start",justifyContent:"center",overflowY:"auto",padding:"16px 0"}}>
+            <div style={{background:"var(--surface)",borderRadius:9,border:"1px solid var(--border)",padding:18,width:"93%",maxWidth:480,animation:"popIn 0.2s ease",boxShadow:"var(--shadow-lg)"}}>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:16,borderBottom:"1px solid var(--border)",paddingBottom:12}}>
+                <div style={{fontSize:15,fontWeight:700,color:"var(--text)"}}>⚙️ Company Settings</div>
+                <button onClick={()=>sEC(false)} style={{background:"var(--surface2)",border:"1px solid var(--border)",color:"var(--text2)",borderRadius:7,padding:"4px 10px",cursor:"pointer",fontWeight:600,fontSize:12}}>✕</button>
+              </div>
+              {[["name","Company Name"],["address","Address"],["gstin","GSTIN/UIN"],["state","State"],["email","Email"],["pan","PAN"],["defaultHSN","Default HSN Code"],["bankName","Bank Name"],["accountNo","Account Number"],["ifsc","IFSC Code"],["swift","SWIFT Code"]].map(([k,l])=>(
+                <div key={k}><label style={LBL}>{l}</label><input style={INP} value={company[k]||""} onChange={e=>sComp(c=>({...c,[k]:e.target.value}))} onFocus={fi} onBlur={fo}/></div>
+              ))}
+              <div style={{borderTop:"1px solid var(--border)",paddingTop:12,marginTop:4}}>
+                <div style={{fontSize:12,fontWeight:600,color:"var(--text)",marginBottom:10}}>📂 Categories</div>
+                <div style={{display:"flex",flexWrap:"wrap",gap:6,marginBottom:10}}>
+                  {cats.map(c=>(
+                    <div key={c} style={{display:"flex",alignItems:"center",gap:5,background:"var(--surface2)",border:"1px solid var(--border)",borderRadius:20,padding:"3px 10px"}}>
+                      <span style={{fontSize:11,fontWeight:600,color:"var(--text)"}}>{c}</span>
+                      <span onClick={async()=>{const u=cats.filter(x=>x!==c);sC(u);await saveData(CATS_KEY,u);}} style={{cursor:"pointer",color:"var(--red)",fontSize:13}}>✕</span>
+                    </div>
+                  ))}
+                </div>
+                <div style={{display:"flex",gap:7}}>
+                  <input style={{...INP,marginBottom:0,flex:1}} placeholder="New category…" value={newCat} onChange={e=>sNC(e.target.value)} onFocus={fi} onBlur={fo} onKeyDown={e=>e.key==="Enter"&&addCat()}/>
+                  <Btn small color="teal" onClick={()=>addCat()} style={{padding:"10px 14px"}}>+ Add</Btn>
+                </div>
+              </div>
+              <div style={{display:"flex",gap:8,marginTop:14}}>
+                <Btn color="green" onClick={async()=>{await saveData(SETTINGS_KEY,company);sEC(false);showToast("✅ Saved!");}} style={{flex:1}}>Save Settings</Btn>
+                <Btn color="gray" onClick={()=>sEC(false)} style={{flex:1}}>Cancel</Btn>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* PARTY BOOK MODAL */}
+        {showPar&&(
+          <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.55)",zIndex:200,display:"flex",alignItems:"flex-start",justifyContent:"center",overflowY:"auto",padding:"16px 0"}}>
+            <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,padding:18,width:"93%",maxWidth:480,animation:"popIn 0.2s ease"}}>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:14}}>
+                <div style={{fontSize:15,fontWeight:700,color:"var(--text)"}}>👥 Party Address Book</div>
+                <button onClick={()=>{sSP(false);sEP(null);sPF({name:"",type:"customer",address:"",gstin:"",state:"",phone:""}); }} style={{background:"var(--surface2)",border:"none",color:"var(--red)",borderRadius:8,padding:"4px 10px",cursor:"pointer",,fontWeight:700}}>✕</button>
+              </div>
+              {/* Add/Edit form */}
+              <div style={{background:"var(--bg)",border:"1px solid var(--border)",borderRadius:8,padding:"12px",marginBottom:14}}>
+                <div style={{fontSize:11,color:"var(--purple)",fontWeight:700,marginBottom:10}}>{editPar?"✏️ EDIT PARTY":"➕ ADD NEW PARTY"}</div>
+                <div style={{display:"flex",gap:7,marginBottom:10}}>
+                  {["customer","supplier"].map(t=>(
+                    <button key={t} onClick={()=>sPF(p=>({...p,type:t}))} style={{flex:1,padding:"7px",borderRadius:9,border:parForm.type===t?"1px solid #818cf844":"1px solid #1e2d45",background:parForm.type===t?"#818cf822":"transparent",color:parForm.type===t?"#818cf8":"#3d5068",fontWeight:700,fontSize:12,cursor:"pointer",}}>
+                      {t==="customer"?"🛒 Customer":"📦 Supplier"}
+                    </button>
+                  ))}
+                </div>
+                {[["name","Name *"],["address","Address"],["gstin","GSTIN/UIN"],["state","State"],["phone","Phone"]].map(([k,l])=>(
+                  <div key={k}><label style={LBL}>{l}</label><input style={INP} value={parForm[k]||""} onChange={e=>sPF(p=>({...p,[k]:e.target.value}))} onFocus={fi} onBlur={fo}/></div>
+                ))}
+                <div style={{display:"flex",gap:7}}>
+                  <Btn color="green" onClick={savePary} style={{flex:1}} small>✅ {editPar?"Update":"Save"} Party</Btn>
+                  {editPar&&<Btn color="gray" small onClick={()=>{sEP(null);sPF({name:"",type:"customer",address:"",gstin:"",state:"",phone:""});}} style={{flex:1}}>Cancel</Btn>}
+                </div>
+              </div>
+              {/* Party list */}
+              <div style={{maxHeight:320,overflowY:"auto"}}>
+                {parties.length===0&&<div style={{textAlign:"center",color:"var(--text3)",padding:"24px",fontSize:12}}>No parties saved yet</div>}
+                {parties.map(p=>(
+                  <div key={p.id} style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:10,padding:"10px 12px",marginBottom:7,display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+                    <div>
+                      <div style={{fontSize:13,fontWeight:700,color:"var(--text)"}}>{p.name}</div>
+                      <div style={{fontSize:10,color:"var(--text3)"}}>{p.type==="customer"?"🛒":"📦"} {p.gstin?`GSTIN: ${p.gstin}`:""}{p.phone?` · ${p.phone}`:""}</div>
+                    </div>
+                    <div style={{display:"flex",gap:5}}>
+                      <button onClick={()=>{sEP(p.id);sPF({name:p.name,type:p.type,address:p.address||"",gstin:p.gstin||"",state:p.state||"",phone:p.phone||""});}} style={{background:"var(--green-light)",border:"none",color:"var(--blue)",borderRadius:7,padding:"4px 9px",fontSize:11,cursor:"pointer",fontWeight:700}}>✏️</button>
+                      <button onClick={()=>deleteParty(p.id)} style={{background:"var(--red)",border:"none",color:"#fff",borderRadius:7,padding:"4px 9px",fontSize:11,cursor:"pointer",fontWeight:700}}>🗑️</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* EDIT ITEM MODAL */}
+        {editItem&&(
+          <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.55)",zIndex:200,display:"flex",alignItems:"flex-start",justifyContent:"center",overflowY:"auto",padding:"16px 0"}}>
+            <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,padding:18,width:"93%",maxWidth:480,animation:"popIn 0.2s ease"}}>
+              <div style={{fontSize:15,fontWeight:700,marginBottom:14,color:"var(--text)"}}>✏️ Edit Item</div>
+              {[["name","Item Name"],["code","SKU / Code"]].map(([k,l])=>(
+                <div key={k}><label style={LBL}>{l}</label><input style={INP} value={editItem[k]||""} onChange={e=>sEI(x=>({...x,[k]:e.target.value}))} onFocus={fi} onBlur={fo}/></div>
+              ))}
+              <label style={LBL}>Category</label>
+              <div style={{display:"flex",flexWrap:"wrap",gap:6,marginBottom:10}}>
+                {cats.map(c=>{const active=(editItem.category||"").toLowerCase()===c.toLowerCase();const cc=catColor(c);return(<button key={c} onClick={()=>sEI(x=>({...x,category:c}))} style={{background:active?cc+"33":"#0a0d18",border:`1px solid ${active?"var(--green)":"var(--border)"}`,borderRadius:20,padding:"4px 12px",fontSize:11,fontWeight:700,cursor:"pointer",color:active?cc:"#4a6080",}}>{c}</button>);})}
+              </div>
+              <div style={{display:"flex",gap:8}}>
+                <div style={{flex:1}}><label style={LBL}>Unit</label><select style={INP} value={editItem.unit||"Pcs"} onChange={e=>sEI(x=>({...x,unit:e.target.value}))}>{["Pcs","Set","Box","Kg","Meter","Ltr","Pair","Roll"].map(u=><option key={u}>{u}</option>)}</select></div>
+                <div style={{flex:1}}><label style={LBL}>Current Stock</label><input style={INP} type="number" value={editItem.qty||0} onChange={e=>sEI(x=>({...x,qty:Number(e.target.value)}))} onFocus={fi} onBlur={fo}/></div>
+              </div>
+              <div style={{display:"flex",gap:8}}>
+                <div style={{flex:1}}><label style={LBL}>Buy Price ₹</label><input style={INP} type="number" placeholder="0" value={editItem.buyPrice||""} onChange={e=>sEI(x=>({...x,buyPrice:e.target.value}))} onFocus={fi} onBlur={fo}/></div>
+                <div style={{flex:1}}><label style={LBL}>Sell Price ₹</label><input style={INP} type="number" placeholder="0" value={editItem.sellPrice||""} onChange={e=>sEI(x=>({...x,sellPrice:e.target.value}))} onFocus={fi} onBlur={fo}/></div>
+                <div style={{flex:1}}><label style={LBL}>Reorder Qty</label><input style={INP} type="number" placeholder="5" value={editItem.reorderQty||""} onChange={e=>sEI(x=>({...x,reorderQty:e.target.value}))} onFocus={fi} onBlur={fo}/></div>
+              </div>
+              {!confirmDel ? (
+                <div style={{display:"flex",gap:8,marginTop:4}}>
+                  <Btn color="green" onClick={handleSaveEdit} style={{flex:2}}>✅ Save Changes</Btn>
+                  <Btn color="red" onClick={()=>sCDel(true)} style={{flex:1}}>🗑️ Delete</Btn>
+                  <Btn color="gray" onClick={()=>{sEI(null);sCDel(false);}} style={{flex:1}}>Cancel</Btn>
+                </div>
+              ) : (
+                <div style={{background:"#7f1d1d22",border:"1px solid #f8717144",borderRadius:8,padding:"12px",marginTop:8}}>
+                  <div style={{fontSize:13,fontWeight:700,color:"var(--red)",marginBottom:10,textAlign:"center"}}>⚠️ Delete "{editItem.name}"?<br/><span style={{fontSize:11,fontWeight:400,color:"#94a3b8"}}>This cannot be undone.</span></div>
+                  <div style={{display:"flex",gap:8}}>
+                    <Btn color="red" onClick={()=>{handleDeleteItem(editItem.id);sCDel(false);}} style={{flex:1}}>Yes, Delete</Btn>
+                    <Btn color="gray" onClick={()=>sCDel(false)} style={{flex:1}}>No, Keep It</Btn>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* IMPORT MODAL */}
+        {importModal&&(
+          <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.55)",zIndex:200,display:"flex",alignItems:"flex-start",justifyContent:"center",overflowY:"auto",padding:"16px 0"}}>
+            <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,padding:18,width:"93%",maxWidth:480,animation:"popIn 0.2s ease"}}>
+              <div style={{fontSize:15,fontWeight:700,marginBottom:6,color:"var(--text)"}}>📥 Import Items from Excel/CSV</div>
+              <div style={{background:"#0a150a",border:"1px solid #16a34a33",borderRadius:10,padding:"10px 13px",marginBottom:12,fontSize:11,color:"var(--green)",lineHeight:1.8}}>
+                <b>Format (one item per line):</b><br/>
+                <span style={{color:"#94a3b8"}}>Item Name, SKU Code, Opening Qty, Category, Buy Price, Sell Price</span><br/>
+                <b>Examples:</b><br/>
+                <span style={{color:"#94a3b8"}}>0810 MACHINE, 0810, 20, Machine, 1500, 1998<br/>2-26 CARBON, 2-26C, 500, Carbon, 50, 75<br/>BOSCH ARMATURE, ARM-001, 15, Armature</span><br/>
+                <span style={{color:"#E67E22"}}>⚡ SKU, Qty, Category, Prices are optional</span>
+              </div>
+              <label style={LBL}>Paste your data here</label>
+              <textarea value={importText} onChange={e=>sIT(e.target.value)} placeholder={"0810 MACHINE, 0810, 20, Machine\n2-26 CARBON, 2-26C, 500, Carbon\n..."}
+                style={{...INP,height:180,resize:"vertical",fontFamily:"monospace",fontSize:12,lineHeight:1.6}}/>
+              <div style={{fontSize:11,color:"var(--text3)",marginBottom:12}}>Lines ready: <b style={{color:"var(--purple)"}}>{importText.trim().split("\n").filter(l=>l.trim()).length}</b></div>
+              <div style={{display:"flex",gap:8}}>
+                <Btn color="green" onClick={handleImport} style={{flex:2}}>📥 Import Now</Btn>
+                <Btn color="gray" onClick={()=>{sIM(false);sIT("");}} style={{flex:1}}>Cancel</Btn>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ── GST CALCULATOR MODAL ── */}
+        {showCalc&&(
+          <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.55)",zIndex:200,display:"flex",alignItems:"center",justifyContent:"center",padding:16}}>
+            <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,padding:20,width:"93%",maxWidth:400,animation:"popIn 0.2s ease"}}>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:14}}>
+                <div style={{fontSize:15,fontWeight:700,color:"var(--text)"}}>🧮 GST Calculator</div>
+                <button onClick={()=>sSCa(false)} style={{background:"var(--surface2)",border:"none",color:"var(--red)",borderRadius:8,padding:"4px 10px",cursor:"pointer",,fontWeight:700}}>✕</button>
+              </div>
+              <div style={{display:"flex",background:"var(--surface)",borderRadius:8,padding:3,marginBottom:14,gap:3,border:"1px solid var(--border)"}}>
+                {[["intra","📍 Within State (CGST+SGST)"],["inter","🚚 Out of State (IGST)"]].map(([k,l])=>(
+                  <button key={k} onClick={()=>sCT(k)} style={{flex:1,padding:"8px 4px",borderRadius:9,border:calcType===k?"1px solid #818cf844":"1px solid transparent",background:calcType===k?"#402fb522":"transparent",color:calcType===k?"#818cf8":"#3d5068",fontWeight:700,fontSize:11,cursor:"pointer",}}>{l}</button>
+                ))}
+              </div>
+              <label style={LBL}>Enter Amount ₹</label>
+              <input autoFocus type="number" value={calcAmt} onChange={e=>sCA(e.target.value)} placeholder="e.g. 10000"
+                style={{...INP,fontSize:18,fontWeight:700,textAlign:"center",color:"var(--text)"}}/>
+              {calcBase>0&&(
+                <>
+                  {/* Exclusive (add tax on top) */}
+                  <div style={{background:"#0a150a",border:"1px solid #16a34a33",borderRadius:8,padding:"12px 14px",marginBottom:10}}>
+                    <div style={{fontSize:11,color:"var(--green)",fontWeight:700,marginBottom:8}}>➕ EXCLUSIVE — Tax added on top of ₹{fmt(calcBase)}</div>
+                    {calcType==="intra"?(
+                      <><div style={{display:"flex",justifyContent:"space-between",fontSize:12,color:"#94a3b8",marginBottom:4}}><span>CGST @ 9%</span><span style={{color:"var(--text)",fontWeight:700}}>₹{fmt(calcCGST)}</span></div>
+                      <div style={{display:"flex",justifyContent:"space-between",fontSize:12,color:"#94a3b8",marginBottom:4}}><span>SGST @ 9%</span><span style={{color:"var(--text)",fontWeight:700}}>₹{fmt(calcSGST)}</span></div></>
+                    ):(
+                      <div style={{display:"flex",justifyContent:"space-between",fontSize:12,color:"#94a3b8",marginBottom:4}}><span>IGST @ 18%</span><span style={{color:"var(--text)",fontWeight:700}}>₹{fmt(calcIGST)}</span></div>
+                    )}
+                    <div style={{display:"flex",justifyContent:"space-between",fontSize:14,fontWeight:700,color:"var(--green)",borderTop:"1px solid #1e3a2a",paddingTop:7,marginTop:4}}><span>Total Amount</span><span>₹{fmt(calcTotal)}</span></div>
+                  </div>
+                  {/* Inclusive (extract tax from total) */}
+                  <div style={{background:"#0a0d1a",border:"1px solid #2563eb33",borderRadius:8,padding:"12px 14px"}}>
+                    <div style={{fontSize:11,color:"var(--blue)",fontWeight:700,marginBottom:8}}>➖ INCLUSIVE — Tax already in ₹{fmt(calcBase)} (extract it)</div>
+                    <div style={{display:"flex",justifyContent:"space-between",fontSize:12,color:"#94a3b8",marginBottom:4}}><span>Base (without tax)</span><span style={{color:"var(--text)",fontWeight:700}}>₹{fmt(calcBaseFromTotal)}</span></div>
+                    {calcType==="intra"?(
+                      <><div style={{display:"flex",justifyContent:"space-between",fontSize:12,color:"#94a3b8",marginBottom:4}}><span>CGST @ 9%</span><span style={{color:"var(--text)",fontWeight:700}}>₹{fmt(calcTaxFromTotal/2)}</span></div>
+                      <div style={{display:"flex",justifyContent:"space-between",fontSize:12,color:"#94a3b8",marginBottom:4}}><span>SGST @ 9%</span><span style={{color:"var(--text)",fontWeight:700}}>₹{fmt(calcTaxFromTotal/2)}</span></div></>
+                    ):(
+                      <div style={{display:"flex",justifyContent:"space-between",fontSize:12,color:"#94a3b8",marginBottom:4}}><span>IGST @ 18%</span><span style={{color:"var(--text)",fontWeight:700}}>₹{fmt(calcTaxFromTotal)}</span></div>
+                    )}
+                    <div style={{display:"flex",justifyContent:"space-between",fontSize:14,fontWeight:700,color:"var(--blue)",borderTop:"1px solid var(--border)",paddingTop:7,marginTop:4}}><span>Tax Amount</span><span>₹{fmt(calcTaxFromTotal)}</span></div>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* ── BACKUP MODAL ── */}
+        {showBackup&&(
+          <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.55)",zIndex:200,display:"flex",alignItems:"center",justifyContent:"center",padding:16}}>
+            <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,padding:20,width:"93%",maxWidth:400,animation:"popIn 0.2s ease"}}>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:14}}>
+                <div style={{fontSize:15,fontWeight:700,color:"var(--text)"}}>💾 Backup & Restore</div>
+                <button onClick={()=>sSBk(false)} style={{background:"var(--surface2)",border:"none",color:"var(--red)",borderRadius:8,padding:"4px 10px",cursor:"pointer",,fontWeight:700}}>✕</button>
+              </div>
+              {/* Backup */}
+              <div style={{background:"#0a150a",border:"1px solid #16a34a33",borderRadius:8,padding:"14px",marginBottom:12}}>
+                <div style={{fontSize:12,fontWeight:700,color:"var(--green)",marginBottom:6}}>📤 EXPORT BACKUP</div>
+                <div style={{fontSize:11,color:"var(--text3)",marginBottom:10,lineHeight:1.6}}>Downloads all your data as a JSON file.<br/>
+                  Includes: <b style={{color:"#94a3b8"}}>{items.length} items · {txns.length} transactions · {invList.length} invoices · {parties.length} parties</b>
+                </div>
+                <Btn color="green" onClick={handleBackup} style={{width:"100%"}}>📥 Download Backup File</Btn>
+              </div>
+              {/* Restore */}
+              <div style={{background:"#0a0d1a",border:"1px solid #2563eb33",borderRadius:8,padding:"14px"}}>
+                <div style={{fontSize:12,fontWeight:700,color:"var(--blue)",marginBottom:6}}>📥 RESTORE FROM BACKUP</div>
+                <div style={{fontSize:11,color:"var(--red)",marginBottom:10,lineHeight:1.6}}>⚠️ Warning: This will replace ALL current data with the backup file.</div>
+                <label style={{display:"block",background:"linear-gradient(135deg,#2563eb,#1d4ed8)",color:"#fff",borderRadius:8,padding:"12px",textAlign:"center",cursor:"pointer",fontWeight:700,fontSize:13,}}>
+                  📂 Choose Backup File
+                  <input type="file" accept=".json" onChange={handleRestore} style={{display:"none"}}/>
+                </label>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ── PARTY LEDGER MODAL ── */}
+        {showLedger&&(
+          <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.55)",zIndex:200,display:"flex",alignItems:"flex-start",justifyContent:"center",overflowY:"auto",padding:"16px 0"}}>
+            <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,padding:18,width:"93%",maxWidth:480,animation:"popIn 0.2s ease"}}>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}>
+                <div style={{fontSize:15,fontWeight:700,color:"var(--text)"}}>📋 Party Ledger</div>
+                <button onClick={()=>{sSL(false);sLP(null);}} style={{background:"var(--surface2)",border:"none",color:"var(--red)",borderRadius:8,padding:"4px 10px",cursor:"pointer",,fontWeight:700}}>✕</button>
+              </div>
+              {/* Party selector */}
+              <div style={{display:"flex",gap:7,marginBottom:12,flexWrap:"wrap"}}>
+                <button onClick={()=>sLP(null)} style={{background:!ledgerParty?"#818cf822":"transparent",border:`1.5px solid ${!ledgerParty?"#818cf8":"#1e2d45"}`,borderRadius:20,padding:"5px 14px",fontSize:11,fontWeight:700,cursor:"pointer",color:!ledgerParty?"#818cf8":"#3d5068",}}>All Parties</button>
+                {[...new Set(txns.filter(t=>t.note).map(t=>t.note))].slice(0,12).map(p=>(
+                  <button key={p} onClick={()=>sLP(p)} style={{background:ledgerParty===p?"#2563eb22":"transparent",border:`1.5px solid ${ledgerParty===p?"#3b82f6":"#1e2d45"}`,borderRadius:20,padding:"5px 14px",fontSize:11,fontWeight:700,cursor:"pointer",color:ledgerParty===p?"#60a5fa":"#3d5068",}}>{p}</button>
+                ))}
+              </div>
+              {/* Summary */}
+              {ledgerParty&&(()=>{
+                const pt=txns.filter(t=>t.note===ledgerParty);
+                const totalOut=pt.filter(t=>t.type==="OUT").reduce((s,t)=>s+t.qty,0);
+                const totalIn=pt.filter(t=>t.type==="IN").reduce((s,t)=>s+t.qty,0);
+                const invs=invList.filter(iv=>iv.customerName===ledgerParty);
+                const totalVal=invs.reduce((s,iv)=>s+(iv.grandTotal||0),0);
+                return(
+                  <div style={{display:"flex",gap:7,marginBottom:12}}>
+                    <div style={{flex:1,background:"#dc262222",border:"1px solid #f8717133",borderRadius:10,padding:"10px",textAlign:"center"}}>
+                      <div style={{fontSize:16,fontWeight:700,color:"var(--red)"}}>{fmtQ(totalOut)}</div>
+                      <div style={{fontSize:9,color:"var(--text3)",fontWeight:700}}>TOTAL OUT (pcs)</div>
+                    </div>
+                    <div style={{flex:1,background:"var(--green-light)",border:"1px solid #22c55e33",borderRadius:10,padding:"10px",textAlign:"center"}}>
+                      <div style={{fontSize:16,fontWeight:700,color:"var(--green)"}}>{fmtQ(totalIn)}</div>
+                      <div style={{fontSize:9,color:"var(--text3)",fontWeight:700}}>TOTAL IN (pcs)</div>
+                    </div>
+                    <div style={{flex:1,background:"#d9770622",border:"1px solid #fbbf2433",borderRadius:10,padding:"10px",textAlign:"center"}}>
+                      <div style={{fontSize:14,fontWeight:700,color:"#E67E22"}}>₹{(totalVal/1000).toFixed(1)}K</div>
+                      <div style={{fontSize:9,color:"var(--text3)",fontWeight:700}}>INVOICE VALUE</div>
+                    </div>
+                  </div>
+                );
+              })()}
+              {/* Transaction list */}
+              <div style={{maxHeight:340,overflowY:"auto"}}>
+                {txns.filter(t=>!ledgerParty||t.note===ledgerParty).slice(0,50).map((t,i)=>(
+                  <div key={t.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"7px 0",borderBottom:"1px solid var(--border)"}}>
+                    <div>
+                      <div style={{fontSize:12,fontWeight:700,color:"var(--text)"}}>{t.itemName}</div>
+                      <div style={{fontSize:10,color:"var(--text3)"}}>{t.note||"—"} · {t.date}</div>
+                    </div>
+                    <div style={{textAlign:"right"}}>
+                      <div style={{background:t.type==="IN"?"#16a34a22":"#dc262222",color:t.type==="IN"?"#4ade80":"#f87171",fontWeight:700,fontSize:12,borderRadius:6,padding:"2px 10px"}}>{t.type==="IN"?"+":"-"}{fmtQ(t.qty)}</div>
+                      <div style={{fontSize:10,color:"var(--text3)",marginTop:2}}>Bal: {fmtQ(t.balance)}</div>
+                    </div>
+                  </div>
+                ))}
+                {txns.filter(t=>!ledgerParty||t.note===ledgerParty).length===0&&<div style={{textAlign:"center",color:"var(--text3)",padding:"24px",fontSize:12}}>No transactions yet</div>}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ── CHALLAN MODAL ── */}
+        {showChallan&&(
+          <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.55)",zIndex:200,display:"flex",alignItems:"flex-start",justifyContent:"center",overflowY:"auto",padding:"16px 0"}}>
+            <div style={{background:"var(--surface)",border:"1px solid var(--border)",borderRadius:12,padding:18,width:"93%",maxWidth:480,animation:"popIn 0.2s ease"}}>
+              <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:14}}>
+                <div style={{fontSize:15,fontWeight:700,color:"var(--text)"}}>🖨️ Delivery Challan</div>
+                <button onClick={()=>sSCh(false)} style={{background:"var(--surface2)",border:"none",color:"var(--red)",borderRadius:8,padding:"4px 10px",cursor:"pointer",,fontWeight:700}}>✕</button>
+              </div>
+              <div style={{display:"flex",gap:8}}>
+                <div style={{flex:1}}><label style={LBL}>Challan No.</label><input style={INP} value={challan.no} onChange={e=>sCh(c=>({...c,no:e.target.value}))} onFocus={fi} onBlur={fo}/></div>
+                <div style={{flex:1}}><label style={LBL}>Date</label><input style={INP} value={challan.date} onChange={e=>sCh(c=>({...c,date:e.target.value}))} onFocus={fi} onBlur={fo}/></div>
+              </div>
+              <label style={LBL}>To (Party Name)</label>
+              <input style={INP} placeholder="Sharma Sale Agency" value={challan.toName} onChange={e=>sCh(c=>({...c,toName:e.target.value}))} onFocus={fi} onBlur={fo}/>
+              <label style={LBL}>Address</label>
+              <input style={INP} placeholder="Address" value={challan.toAddress} onChange={e=>sCh(c=>({...c,toAddress:e.target.value}))} onFocus={fi} onBlur={fo}/>
+              <label style={LBL}>Items</label>
+              {challan.items.map((row,idx)=>(
+                <div key={row.id} style={{display:"flex",gap:6,marginBottom:7,alignItems:"center"}}>
+                  <input style={{...INP,flex:3,marginBottom:0}} placeholder={`Item ${idx+1} name`} value={row.name} onChange={e=>sCh(c=>({...c,items:c.items.map(r=>r.id===row.id?{...r,name:e.target.value}:r)}))} onFocus={fi} onBlur={fo}/>
+                  <input style={{...INP,flex:1,marginBottom:0,textAlign:"center"}} type="number" placeholder="Qty" value={row.qty} onChange={e=>sCh(c=>({...c,items:c.items.map(r=>r.id===row.id?{...r,qty:e.target.value}:r)}))} onFocus={fi} onBlur={fo}/>
+                  {challan.items.length>1&&<button onClick={()=>sCh(c=>({...c,items:c.items.filter(r=>r.id!==row.id)}))} style={{background:"var(--red)",color:"#fff",border:"none",borderRadius:7,padding:"9px 10px",cursor:"pointer",fontWeight:700}}>✕</button>}
+                </div>
+              ))}
+              <button onClick={()=>sCh(c=>({...c,items:[...c.items,{id:uid(),name:"",qty:"",unit:"Pcs"}]}))} style={{width:"100%",background:"transparent",color:"var(--green)",border:"1.5px dashed var(--border2)",borderRadius:10,padding:"9px",fontSize:12,fontWeight:700,cursor:"pointer",marginBottom:10,}}>＋ Add Item</button>
+              <label style={LBL}>Remarks</label>
+              <input style={INP} placeholder="Delivery note / remarks" value={challan.remarks} onChange={e=>sCh(c=>({...c,remarks:e.target.value}))} onFocus={fi} onBlur={fo}/>
+              <Btn color="amber" style={{width:"100%"}} onClick={()=>{
+                const filled=challan.items.filter(r=>r.name&&r.qty);
+                if(!challan.toName||!filled.length) return showToast("Party name and items required!",false);
+                const html=`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Challan ${challan.no}</title><style>body{font-family:Arial,sans-serif;margin:0;padding:20px;}table{width:100%;border-collapse:collapse;}td,th{border:1px solid #999;padding:6px 10px;font-size:12px;}th{background:#f0f0f0;font-weight:700;}@page{size:A4;margin:10mm;}@media print{body{-webkit-print-color-adjust:exact;}}</style></head>
+                <body onload="window.print()">
+                <div style="text-align:center;border-bottom:2px solid #000;padding-bottom:8px;margin-bottom:10px"><h2 style="margin:0">${company.name}</h2><div style="font-size:11px">${company.address} | GSTIN: ${company.gstin}</div></div>
+                <div style="text-align:center;font-size:14px;font-weight:700;margin-bottom:10px">DELIVERY CHALLAN</div>
+                <table style="margin-bottom:10px"><tr><td><b>Challan No:</b> ${challan.no}</td><td><b>Date:</b> ${challan.date}</td></tr><tr><td colspan="2"><b>To:</b> ${challan.toName} — ${challan.toAddress}</td></tr></table>
+                <table><thead><tr><th>S.No</th><th>Description</th><th>Qty</th></tr></thead><tbody>${filled.map((r,i)=>`<tr><td style="text-align:center">${i+1}</td><td>${r.name}</td><td style="text-align:center">${r.qty}</td></tr>`).join("")}</tbody></table>
+                <div style="margin-top:12px;font-size:11px"><b>Remarks:</b> ${challan.remarks||"—"}</div>
+                <div style="margin-top:30px;text-align:right;font-size:11px">Authorised Signatory<br/><br/>__________________</div>
+                <div style="text-align:center;margin-top:10px;font-size:9px;color:#666">This is a Computer Generated Delivery Challan</div>
+                </body></html>`;
+                const blob=new Blob([html],{type:"text/html"});
+                const url=URL.createObjectURL(blob);
+                const a=document.createElement("a");
+                a.href=url;a.download=`Challan-${challan.no||"draft"}-${challan.toName}.html`;
+                document.body.appendChild(a);a.click();
+                setTimeout(()=>{document.body.removeChild(a);URL.revokeObjectURL(url);},400);
+                showToast("✅ Challan downloaded! Open & Ctrl+P to print.");
+              }}>🖨️ Download Challan</Btn>
+            </div>
+          </div>
+        )}
+
+        {/* ── DASHBOARD ── */}
+        {tab==="dashboard"&&(
+          <div style={{animation:"slideIn 0.25s ease"}}>
+            {/* Stat cards */}
+            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr 1fr",gap:6,padding:"12px 13px 0"}}>
+              {[
+                {label:"Total SKUs",val:items.length,color:"var(--purple)",bg:"#f3f4ff"},
+                {label:"In Stock",val:items.filter(i=>i.qty>5).length,color:"var(--green)",bg:"var(--green-light)"},
+                {label:"Low Stock",val:lowStockCount,color:"#E67E22",bg:"var(--amber-light)"},
+                {label:"Out",val:outStockCount,color:"var(--red)",bg:"var(--red-light)"}
+              ].map((s,i)=>(
+                <div key={s.label} style={{background:s.bg,borderRadius:10,padding:"10px 6px",textAlign:"center",border:"1px solid var(--border)",animation:`popIn 0.2s ease ${i*0.06}s both`}}>
+                  <div style={{fontSize:20,fontWeight:700,color:s.color,lineHeight:1,letterSpacing:"-0.5px"}}>{fmtQ(s.val)}</div>
+                  <div style={{fontSize:9,color:"var(--text3)",marginTop:3,fontWeight:600}}>{s.label}</div>
+                </div>
+              ))}
+            </div>
+            {/* Search */}
+            <div style={{padding:"10px 13px 0",display:"flex",gap:7}}>
+              <div style={{flex:1,display:"flex",alignItems:"center",background:"var(--surface)",border:"1.5px solid var(--border2)",borderRadius:8,padding:"9px 13px"}}>
+                <span style={{marginRight:8,color:"var(--text3)"}}>🔍</span>
+                <input style={{background:"none",border:"none",outline:"none",color:"var(--text)",fontSize:13,width:"100%"}} placeholder="Search by name or SKU…" value={search} onChange={e=>sSr(e.target.value)}/>
+                {search&&<span onClick={()=>sSr("")} style={{cursor:"pointer",color:"var(--text3)"}}>✕</span>}
+              </div>
+              <button onClick={()=>sIM(true)} title="Import CSV" style={{background:"var(--green)",border:"none",color:"#fff",borderRadius:8,padding:"0 14px",fontSize:15,cursor:"pointer",boxShadow:"0 1px 4px rgba(0,128,96,0.3)"}}>📥</button>
+            </div>
+            {/* Category pills */}
+            <div style={{padding:"10px 13px 0",overflowX:"auto",display:"flex",gap:6,scrollbarWidth:"none"}}>
+              {allCats.map(c=>{
+                const active=selCat===c;
+                const count=c==="All"?items.length:items.filter(i=>(i.category||"Other").toLowerCase()===c.toLowerCase()).length;
+                return(<button key={c} onClick={()=>sSC(c)} style={{flexShrink:0,background:active?"var(--green)":"var(--surface)",border:`1px solid ${active?"var(--green)":"var(--border)"}`,borderRadius:20,padding:"5px 12px",fontSize:11,fontWeight:600,cursor:"pointer",color:active?"#fff":"var(--text2)",transition:"all 0.15s",whiteSpace:"nowrap"}}>{c} <span style={{opacity:0.7}}>({count})</span></button>);
+              })}
+            </div>
+            {selCat!=="All"&&<div style={{padding:"8px 13px 0",display:"flex",alignItems:"center",gap:6}}><span style={{fontSize:12,fontWeight:600,color:"var(--green)"}}>{selCat}</span><span style={{fontSize:11,color:"var(--text3)"}}>— {filtered.length} item{filtered.length!==1?"s":""}</span></div>}
+            {/* Item list */}
+            <div style={{padding:"8px 13px"}}>
+              {filtered.length===0&&<div style={{textAlign:"center",color:"var(--text3)",padding:"48px 16px",fontSize:13}}>{items.length===0?"📦 No items yet. Add SKU or Import from CSV!":"No items match your search."}</div>}
+              {filtered.map((item,i)=>{
+                const sqc=item.qty===0?"var(--red)":item.qty<=(item.reorderQty||5)?"#E67E22":"var(--green)";
+                return(
+                  <div key={item.id}
+                    style={{background:"var(--surface)",borderRadius:10,border:"1px solid var(--border)",padding:"11px 13px",marginBottom:7,borderLeft:`3px solid ${sqc}`,display:"flex",justifyContent:"space-between",alignItems:"center",cursor:"pointer",transition:"box-shadow 0.15s",animation:`fadeUp 0.25s ease ${Math.min(i,12)*0.025}s both`}}
+                    onMouseEnter={e=>e.currentTarget.style.boxShadow="var(--shadow)"}
+                    onMouseLeave={e=>e.currentTarget.style.boxShadow="none"}
+                    onClick={()=>{sEI({...item});sCDel(false);}}>
+                    <div style={{flex:1,minWidth:0}}>
+                      <div style={{fontSize:13,fontWeight:600,color:"var(--text)"}}>{item.name}</div>
+                      <div style={{fontSize:10,color:"var(--text3)",marginTop:3,display:"flex",alignItems:"center",gap:6,flexWrap:"wrap"}}>
+                        <span style={{fontFamily:"'DM Mono',monospace"}}>#{item.code}</span>
+                        <span style={{background:"var(--surface2)",padding:"1px 7px",borderRadius:10,fontSize:9,fontWeight:600,border:"1px solid var(--border)"}}>{item.category||"Other"}</span>
+                        {item.sellPrice>0&&<span style={{color:"var(--green)",fontWeight:600}}>₹{fmt(item.sellPrice)}</span>}
+                        {item.qty<=(item.reorderQty||5)&&item.qty>0&&<span style={{color:"#E67E22",fontSize:9,fontWeight:600}}>⚠ Low</span>}
+                      </div>
+                    </div>
+                    <div style={{display:"flex",alignItems:"center",gap:8}}>
+                      <div style={{background:sqc+"15",color:sqc,fontWeight:700,fontSize:15,borderRadius:7,padding:"3px 10px",minWidth:44,textAlign:"center",border:`1px solid ${sqc}30`}}>{fmtQ(item.qty)}</div>
+                      <span style={{color:"var(--text3)",fontSize:13}}>›</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* ── IN/OUT ── */}
+        {tab==="transaction"&&(
+          <div style={{padding:14,animation:"slideIn 0.25s ease"}}>
+            <div style={{display:"flex",background:"var(--surface2)",borderRadius:9,padding:3,marginBottom:14,gap:3,border:"1px solid var(--border)"}}>
+              {[{key:"out",label:"📤 Stock OUT",sub:"Sale / Dispatch",color:"var(--red)"},{key:"in",label:"📥 Stock IN",sub:"Purchase / Receipt",color:"var(--green)"}].map(t=>(
+                <button key={t.key} onClick={()=>{sTxT(t.key);resetRows();}} style={{flex:1,padding:"9px 5px",borderRadius:7,border:"none",background:txnTab===t.key?"var(--surface)":"transparent",color:txnTab===t.key?t.color:"var(--text3)",fontWeight:600,fontSize:12,cursor:"pointer",transition:"all 0.15s",boxShadow:txnTab===t.key?"var(--shadow-sm)":"none"}}>
+                  <div>{t.label}</div><div style={{fontSize:9,opacity:0.7,marginTop:1}}>{t.sub}</div>
+                </button>
+              ))}
+            </div>
+            <label style={LBL}>{txnTab==="out"?"Customer Name":"Supplier Name"}</label>
+            <PartyPicker parties={parties.filter(p=>txnTab==="out"?p.type==="customer":p.type==="supplier")} value={txnParty} onChange={p=>sTxP(p.name)} placeholder={txnTab==="out"?"Customer name (optional)":"Supplier name (optional)"}/>
+            <label style={LBL}>Items</label>
+            {rows.map((row,idx)=>(
+              <Card key={row.id} delay={0} color="#402fb5" style={{padding:"11px",marginBottom:9}}>
+                <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
+                  <span style={{fontSize:10,color:"var(--purple)",fontWeight:700,background:"#1e1a4a",padding:"2px 10px",borderRadius:20}}>ITEM {idx+1}</span>
+                  {rows.length>1&&<button onClick={()=>sRows(r=>r.filter(x=>x.id!==row.id))} style={{background:"var(--red)",color:"#fff",border:"none",borderRadius:6,padding:"2px 9px",fontSize:11,cursor:"pointer",fontWeight:700}}>✕</button>}
+                </div>
+                <ItemPicker items={items} value={row.itemId} onChange={it=>updateRow(row.id,"itemId",it.id)}/>
+                <input type="number" placeholder="Quantity" value={row.qty} onChange={e=>updateRow(row.id,"qty",e.target.value)} style={{...INP,marginTop:6,marginBottom:0}} onFocus={fi} onBlur={fo}/>
+              </Card>
+            ))}
+            <button onClick={()=>sRows(r=>[...r,ER()])} style={{width:"100%",background:"transparent",color:"var(--green)",border:"1.5px dashed var(--border2)",borderRadius:10,padding:"10px",fontSize:12,fontWeight:700,cursor:"pointer",marginBottom:12,}}>＋ Add Another Item</button>
+            <Btn color={txnTab==="out"?"red":"green"} onClick={()=>handleConfirm(txnTab==="out"?"OUT":"IN")} style={{width:"100%"}}>{txnTab==="out"?"📤 Confirm Stock OUT":"📥 Confirm Stock IN"}</Btn>
+          </div>
+        )}
+
+        {/* ── INVOICE ── */}
+        {tab==="invoice"&&(
+          <>
+          {!showInv&&(
+            <div style={{padding:14,animation:"slideIn 0.3s ease"}}>
+              <div style={{display:"flex",background:"var(--surface)",borderRadius:9,padding:4,marginBottom:14,gap:4,border:"1px solid var(--border)"}}>
+                {[{key:"sale",label:"🧾 Sale Invoice",color:"#2563eb"},{key:"purchase",label:"🛒 Purchase Voucher",color:"#16a34a"}].map(t=>(
+                  <button key={t.key} onClick={()=>sST(t.key)} style={{flex:1,padding:"9px 5px",borderRadius:9,border:subTab===t.key?`1px solid ${t.color}44`:"1px solid transparent",background:subTab===t.key?t.color+"22":"transparent",color:subTab===t.key?"#f1f5f9":"#3d5068",fontWeight:700,fontSize:12,cursor:"pointer",,transition:"all 0.2s"}}>{t.label}</button>
+                ))}
+              </div>
+              <div style={{display:"flex",gap:8}}>
+                <div style={{flex:1}}><label style={LBL}>Invoice No. *</label><input style={INP} placeholder="449" value={inv.invoiceNo} onChange={e=>sInv(v=>({...v,invoiceNo:e.target.value}))} onFocus={fi} onBlur={fo}/></div>
+                <div style={{flex:1}}><label style={LBL}>Date</label><input style={INP} value={inv.date} onChange={e=>sInv(v=>({...v,date:e.target.value}))} onFocus={fi} onBlur={fo}/></div>
+              </div>
+              <div style={{background:"var(--surface2)",border:"1px solid var(--border)",borderRadius:8,padding:"11px 12px",marginBottom:12}}>
+                <div style={{fontSize:11,color:"var(--purple)",fontWeight:700,marginBottom:8}}>👤 {subTab==="sale"?"CUSTOMER":"SUPPLIER"} DETAILS</div>
+                <label style={LBL}>{subTab==="sale"?"Customer":"Supplier"} Name *</label>
+                <PartyPicker parties={parties.filter(p=>subTab==="sale"?p.type==="customer":p.type==="supplier")} value={inv.customerName}
+                  onChange={p=>sInv(v=>({...v,customerName:p.name,customerAddress:p.address||v.customerAddress,customerGST:p.gstin||v.customerGST,customerState:p.state||v.customerState}))}
+                  placeholder={subTab==="sale"?"Customer name *":"Supplier name *"}/>
+                {[["customerAddress","Address"],["customerGST","GSTIN / UIN"]].map(([k,l])=>(
+                  <div key={k}><label style={LBL}>{l}</label><input style={INP} value={inv[k]} onChange={e=>sInv(v=>({...v,[k]:e.target.value}))} onFocus={fi} onBlur={fo}/></div>
+                ))}
+                <div style={{display:"flex",gap:8}}>
+                  <div style={{flex:2}}><label style={LBL}>State</label><input style={INP} value={inv.customerState} onChange={e=>sInv(v=>({...v,customerState:e.target.value}))} onFocus={fi} onBlur={fo}/></div>
+                  <div style={{flex:1}}><label style={LBL}>Code</label><input style={INP} value={inv.customerStateCode} onChange={e=>sInv(v=>({...v,customerStateCode:e.target.value}))} onFocus={fi} onBlur={fo}/></div>
+                </div>
+                <div style={{display:"flex",gap:8}}>
+                  <div style={{flex:1}}><label style={LBL}>Transaction Type</label><select style={INP} value={inv.stateType} onChange={e=>sInv(v=>({...v,stateType:e.target.value}))}><option value="intra">Within State (CGST+SGST)</option><option value="inter">Out of State (IGST)</option></select></div>
+                  <div style={{flex:1}}><label style={LBL}>Destination</label><input style={INP} value={inv.destination} onChange={e=>sInv(v=>({...v,destination:e.target.value}))} onFocus={fi} onBlur={fo}/></div>
+                </div>
+              </div>
+              <div style={{fontSize:11,color:"var(--purple)",fontWeight:700,marginBottom:9}}>📦 ITEMS</div>
+              {inv.items.map((row,idx)=>(
+                <Card key={row.id} delay={0} color="#402fb5" style={{padding:"11px",marginBottom:9}}>
+                  <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
+                    <span style={{fontSize:10,color:"var(--purple)",fontWeight:700,background:"#1e1a4a",padding:"2px 10px",borderRadius:20}}>LINE {idx+1}</span>
+                    {inv.items.length>1&&<button onClick={()=>sInv(iv=>({...iv,items:iv.items.filter(r=>r.id!==row.id)}))} style={{background:"var(--red)",color:"#fff",border:"none",borderRadius:6,padding:"2px 9px",fontSize:11,cursor:"pointer",fontWeight:700}}>✕</button>}
+                  </div>
+                  <ItemPicker items={items} value={row.itemId} onChange={it=>{updII(row.id,"itemId",it.id);updII(row.id,"name",it.name);updII(row.id,"hsn",company.defaultHSN||"");updII(row.id,"rate",it.sellPrice||"");}}/>
+                  <div style={{display:"flex",gap:7,marginTop:6}}>
+                    <div style={{flex:2}}><label style={LBL}>Item Name</label><input style={INP} value={row.name} onChange={e=>updII(row.id,"name",e.target.value)} onFocus={fi} onBlur={fo}/></div>
+                    <div style={{flex:1}}><label style={LBL}>HSN</label><input style={INP} value={row.hsn} onChange={e=>updII(row.id,"hsn",e.target.value)} onFocus={fi} onBlur={fo}/></div>
+                  </div>
+                  <div style={{display:"flex",gap:7}}>
+                    <div style={{flex:1}}><label style={LBL}>Qty</label><input style={INP} type="number" value={row.qty} onChange={e=>updII(row.id,"qty",e.target.value)} onFocus={fi} onBlur={fo}/></div>
+                    <div style={{flex:1}}><label style={LBL}>Rate ₹</label><input style={INP} type="number" value={row.rate} onChange={e=>updII(row.id,"rate",e.target.value)} onFocus={fi} onBlur={fo}/></div>
+                    <div style={{flex:1}}><label style={LBL}>Amount</label><div style={{...INP,color:"var(--green)",fontWeight:700,background:"#0a150a",display:"flex",alignItems:"center"}}>₹{fmt(Number(row.qty||0)*Number(row.rate||0))}</div></div>
+                  </div>
+                </Card>
+              ))}
+              <button onClick={()=>sInv(iv=>({...iv,items:[...iv.items,EI()]}))} style={{width:"100%",background:"transparent",color:"var(--green)",border:"1.5px dashed var(--border2)",borderRadius:10,padding:"10px",fontSize:12,fontWeight:700,cursor:"pointer",marginBottom:13,}}>＋ Add Line Item</button>
+              {invRows.length>0&&(
+                <Card color="#22c55e" style={{padding:"12px 14px",marginBottom:13}}>
+                  <div style={{fontSize:11,color:"var(--green)",fontWeight:700,marginBottom:9}}>💰 SUMMARY</div>
+                  {[[`Subtotal`,`₹${fmt(sub)}`],isIntra?["CGST 9%",`₹${fmt(cgst)}`]:null,isIntra?["SGST 9%",`₹${fmt(sgst)}`]:null,!isIntra?["IGST 18%",`₹${fmt(igst)}`]:null].filter(Boolean).map(([k,v])=>(
+                    <div key={k} style={{display:"flex",justifyContent:"space-between",fontSize:12,color:"#94a3b8",marginBottom:4}}><span>{k}</span><span>{v}</span></div>
+                  ))}
+                  <div style={{display:"flex",justifyContent:"space-between",fontSize:15,fontWeight:700,color:"var(--green)",borderTop:"1px solid #1e3a2a",paddingTop:7,marginTop:4}}><span>Grand Total</span><span>₹{fmt(grand)}</span></div>
+                </Card>
+              )}
+              <div style={{display:"flex",gap:8}}>
+                <div style={{flex:1}}><label style={LBL}>Payment Mode</label><select style={{...INP,marginBottom:13}} value={inv.paymentMode} onChange={e=>sInv(v=>({...v,paymentMode:e.target.value}))}>{["Credit","Cash","NEFT/RTGS","Cheque","UPI"].map(m=><option key={m}>{m}</option>)}</select></div>
+                <div style={{flex:1}}><label style={LBL}>Buyer's Order No.</label><input style={{...INP,marginBottom:13}} value={inv.orderNo} onChange={e=>sInv(v=>({...v,orderNo:e.target.value}))} onFocus={fi} onBlur={fo}/></div>
+              </div>
+              <label style={LBL}>Remarks</label>
+              <input style={{...INP,marginBottom:14}} value={inv.remarks} onChange={e=>sInv(v=>({...v,remarks:e.target.value}))} onFocus={fi} onBlur={fo}/>
+              <Btn color="amber" onClick={handleGenerate} style={{width:"100%"}}>🧾 Generate & Save Invoice</Btn>
+            </div>
+          )}
+          {showInv&&(
+            <div style={{padding:14,animation:"slideIn 0.3s ease"}}>
+              <div style={{display:"flex",gap:8,marginBottom:14}}>
+                <Btn color="green" onClick={handleDownload} disabled={dling} style={{flex:1}}>{dling?<span style={{display:"inline-flex",alignItems:"center",gap:6}}><span style={{display:"inline-block",width:12,height:12,border:"2px solid #fff",borderTopColor:"transparent",borderRadius:"50%",animation:"dlSpin 0.8s linear infinite"}}/>Preparing…</span>:"🖨️ Print / Download PDF"}</Btn>
+                <Btn color="purple" onClick={()=>{sSI(false);resetInv();}} style={{flex:1}}>➕ New Invoice</Btn>
+              </div>
+              <div style={{background:"#fff",borderRadius:9,overflow:"hidden",boxShadow:"0 4px 32px rgba(0,0,0,0.5)"}}>
+                <InvoiceDoc inv={inv} company={company}/>
+              </div>
+            </div>
+          )}
+          </>
+        )}
+
+        {/* ── REPORTS ── */}
+        {tab==="reports"&&<Reports items={items} txns={txns} invList={invList}/>}
+
+        {/* ── INVOICE HISTORY ── */}
+        {tab==="inv-history"&&(
+          <>
+          {!viewInv?(
+            <div style={{padding:14,animation:"slideIn 0.3s ease"}}>
+              <div style={{fontSize:15,fontWeight:700,marginBottom:4,color:"var(--text)"}}>📑 Invoice History</div>
+              {/* Search */}
+              <div style={{display:"flex",alignItems:"center",background:"var(--surface)",border:"1px solid var(--border)",borderRadius:8,padding:"9px 13px",marginBottom:10}}>
+                <span style={{marginRight:8}}>🔍</span>
+                <input style={{background:"none",border:"none",outline:"none",color:"var(--text)",fontSize:13,width:"100%",}} placeholder="Search invoice no., party, item…" value={invSearch} onChange={e=>sIS(e.target.value)}/>
+                {invSearch&&<span onClick={()=>sIS("")} style={{cursor:"pointer",color:"var(--text3)",fontSize:16}}>✕</span>}
+              </div>
+              <div style={{display:"flex",background:"var(--surface)",borderRadius:9,padding:4,marginBottom:12,gap:4,border:"1px solid var(--border)"}}>
+                {[{key:"sale",label:`🧾 Sale (${saleInvs.length})`,color:"#2563eb"},{key:"purchase",label:`🛒 Purchase (${purInvs.length})`,color:"#16a34a"}].map(t=>(
+                  <button key={t.key} onClick={()=>sIH(t.key)} style={{flex:1,padding:"9px 5px",borderRadius:9,border:iHTab===t.key?`1px solid ${t.color}44`:"1px solid transparent",background:iHTab===t.key?t.color+"22":"transparent",color:iHTab===t.key?"#f1f5f9":"#3d5068",fontWeight:700,fontSize:12,cursor:"pointer",,transition:"all 0.2s"}}>{t.label}</button>
+                ))}
+              </div>
+              {/* Total summary */}
+              {(()=>{const list=iHTab==="sale"?saleInvs:purInvs;const total=list.reduce((s,iv)=>s+(iv.grandTotal||0),0);return list.length>0&&(<div style={{background:iHTab==="sale"?"#1d4ed822":"#14532d22",border:`1px solid ${iHTab==="sale"?"#3b82f633":"#22c55e33"}`,borderRadius:10,padding:"8px 14px",marginBottom:12,display:"flex",justifyContent:"space-between",alignItems:"center"}}><span style={{fontSize:11,color:"#94a3b8",fontWeight:700}}>{list.length} invoices</span><span style={{fontSize:15,fontWeight:700,color:iHTab==="sale"?"#60a5fa":"#4ade80"}}>Total: ₹{fmt(total)}</span></div>);})()}
+              {/* Invoice cards */}
+              {(iHTab==="sale"?saleInvs:purInvs)
+                .filter(iv=>!invSearch||(iv.invoiceNo?.toLowerCase().includes(invSearch.toLowerCase())||iv.customerName?.toLowerCase().includes(invSearch.toLowerCase())||iv.items?.some(r=>r.name?.toLowerCase().includes(invSearch.toLowerCase()))))
+                .map((iv,i)=>{
+                  const ivR=iv.items.filter(r=>r.name&&r.qty&&r.rate);
+                  return(
+                    <Card key={iv.id} delay={Math.min(i,10)*0.04} color={iHTab==="sale"?"#2563eb":"#16a34a"} style={{padding:"12px 14px",marginBottom:9,borderLeft:`3px solid ${iHTab==="sale"?"#3b82f6":"#22c55e"}`}}>
+                      <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:5}}>
+                        <div><div style={{fontSize:14,fontWeight:700,color:"var(--text)"}}>Invoice #{iv.invoiceNo}</div><div style={{fontSize:12,fontWeight:700,color:"#94a3b8",marginTop:2}}>{iv.customerName}</div></div>
+                        <div style={{textAlign:"right"}}><div style={{fontSize:14,fontWeight:700,color:"var(--green)"}}>₹{fmt(iv.grandTotal||0)}</div><div style={{fontSize:10,color:"var(--text3)",marginTop:2}}>{iv.date}</div></div>
+                      </div>
+                      <div style={{fontSize:11,color:"var(--text3)",marginBottom:7}}>{iv.stateType==="intra"?"📍 Within State":"🚚 Inter-State"} · {ivR.length} item{ivR.length!==1?"s":""} · {iv.paymentMode}</div>
+                      <div style={{borderTop:"1px solid var(--border)",paddingTop:6,marginBottom:8}}>
+                        {ivR.slice(0,3).map((r,ri)=>(<div key={ri} style={{display:"flex",justifyContent:"space-between",fontSize:11,color:"#94a3b8",marginBottom:3}}><span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",maxWidth:"60%"}}>{r.name}</span><span><b style={{color:"var(--text)"}}>₹{fmt(Number(r.qty)*Number(r.rate))}</b></span></div>))}
+                        {ivR.length>3&&<div style={{fontSize:10,color:"var(--text3)"}}>+{ivR.length-3} more items…</div>}
+                      </div>
+                      <div style={{display:"flex",gap:6}}>
+                        <Btn small color="blue" onClick={()=>sVI(iv)} style={{flex:1}}>👁 View</Btn>
+                        <Btn small color="purple" onClick={()=>{sInv({...iv,items:iv.items?.length?iv.items:[EI(),EI(),EI()]});sST(iv.type==="sale"?"sale":"purchase");sSI(false);sTab("invoice");showToast("✏️ Invoice loaded — edit & regenerate to save");}} style={{flex:1}}>✏️ Edit</Btn>
+                        <Btn small color="green" onClick={()=>{
+                          sVI(iv);
+                          setTimeout(()=>{
+                            const docEl=document.getElementById("INV_DOC");if(!docEl)return;
+                            const fn=`Invoice-${iv.invoiceNo}-${iv.customerName}.html`.replace(/[^a-zA-Z0-9.\-_]/g,"_");
+                            const html=`<!DOCTYPE html><html><head><meta charset="utf-8"><style>*{box-sizing:border-box;margin:0;padding:0;}body{font-family:Arial,sans-serif;}table{border-collapse:collapse;width:100%;}@page{size:A4;margin:8mm;}@media print{html,body{print-color-adjust:exact;}}</style></head><body onload="window.print()">${docEl.outerHTML}</body></html>`;
+                            const blob=new Blob([html],{type:"text/html"});const url=URL.createObjectURL(blob);
+                            const a=document.createElement("a");a.href=url;a.download=fn;a.style.display="none";document.body.appendChild(a);a.click();
+                            setTimeout(()=>{document.body.removeChild(a);URL.revokeObjectURL(url);showToast("📄 Downloaded!");},400);
+                          },500);
+                        }} style={{flex:1}}>🖨️ PDF</Btn>
+                      </div>
+                    </Card>
+                  );
+              })}
+              {(iHTab==="sale"?saleInvs:purInvs).filter(iv=>!invSearch||(iv.invoiceNo?.toLowerCase().includes(invSearch.toLowerCase())||iv.customerName?.toLowerCase().includes(invSearch.toLowerCase())||iv.items?.some(r=>r.name?.toLowerCase().includes(invSearch.toLowerCase())))).length===0&&(
+                <div style={{textAlign:"center",color:"var(--text3)",padding:"44px 16px",fontSize:13}}>{invSearch?"No invoices match your search.":"No "+iHTab+" invoices yet. Go to 🧾 Invoice tab."}</div>
+              )}
+            </div>
+          ):(
+            <div style={{padding:14,animation:"slideIn 0.3s ease"}}>
+              <div style={{display:"flex",gap:8,marginBottom:14}}>
+                <Btn small color="gray" onClick={()=>sVI(null)} style={{flex:1}}>← Back</Btn>
+                <Btn small color="green" disabled={dling} onClick={()=>{
+                  sD(true);
+                  setTimeout(()=>{
+                    const docEl=document.getElementById("INV_DOC");
+                    if(!docEl){sD(false);return;}
+                    const iv=viewInv;
+                    const fn=`Invoice-${iv.invoiceNo}-${iv.customerName}.html`.replace(/[^a-zA-Z0-9.\-_]/g,"_");
+                    const html=`<!DOCTYPE html><html><head><meta charset="utf-8"><style>*{box-sizing:border-box;margin:0;padding:0;}body{font-family:Arial,sans-serif;}table{border-collapse:collapse;width:100%;}@page{size:A4;margin:8mm;}@media print{html,body{print-color-adjust:exact;-webkit-print-color-adjust:exact;}}</style></head><body onload="window.print()">${docEl.outerHTML}</body></html>`;
+                    const blob=new Blob([html],{type:"text/html;charset=utf-8"});
+                    const url=URL.createObjectURL(blob);
+                    const a=document.createElement("a");a.href=url;a.download=fn;a.style.display="none";
+                    document.body.appendChild(a);a.click();
+                    setTimeout(()=>{document.body.removeChild(a);URL.revokeObjectURL(url);sD(false);showToast("📄 Downloaded! Open & Ctrl+P → Save as PDF");},500);
+                  },300);
+                }} style={{flex:1}}>{dling?"Preparing…":"🖨️ Download PDF"}</Btn>
+              </div>
+              <div style={{background:"#fff",borderRadius:9,overflow:"hidden",boxShadow:"0 4px 32px rgba(0,0,0,0.5)"}}>
+                <InvoiceDoc inv={viewInv} company={company}/>
+              </div>
+            </div>
+          )}
+          </>
+        )}
+
+
+        {/* ── ADD ITEM ── */}
+        {tab==="add-item"&&(
+          <div style={{padding:14,animation:"slideIn 0.3s ease"}}>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:4}}>
+              <div style={{fontSize:15,fontWeight:700,color:"var(--text)"}}>➕ Register New SKU</div>
+              <button onClick={()=>sIM(true)} style={{background:"var(--green)",color:"#fff",border:"none",borderRadius:7,padding:"6px 12px",fontSize:11,fontWeight:600,cursor:"pointer",}}>📥 Import CSV</button>
+            </div>
+            <div style={{fontSize:12,color:"var(--text3)",marginBottom:14}}>Add item or bulk import from Excel/CSV</div>
+            <label style={LBL}>Item Code / SKU</label>
+            <input style={INP} placeholder="e.g. 0810" value={form.code} onChange={e=>sFrm(v=>({...v,code:e.target.value}))} onFocus={fi} onBlur={fo}/>
+            <label style={LBL}>Item Name *</label>
+            <input style={INP} placeholder="e.g. 0810 MACHINE" value={form.name} onChange={e=>sFrm(v=>({...v,name:e.target.value}))} onFocus={fi} onBlur={fo}/>
+            <label style={LBL}>Category *</label>
+            <div style={{display:"flex",flexWrap:"wrap",gap:7,marginBottom:10}}>
+              {cats.map(c=>{const active=form.category?.toLowerCase()===c.toLowerCase();const cc=catColor(c);return(<button key={c} onClick={()=>sFrm(v=>({...v,category:c}))} style={{background:active?cc+"33":"#0a0d18",border:`1px solid ${active?"var(--green)":"var(--border)"}`,borderRadius:20,padding:"5px 14px",fontSize:12,fontWeight:700,cursor:"pointer",color:active?cc:"#4a6080",,transition:"all 0.18s"}}>{c}</button>);})}
+            </div>
+            <div style={{background:"var(--surface2)",border:"1px dashed var(--border2)",borderRadius:8,padding:"10px 12px",marginBottom:12}}>
+              <div style={{fontSize:10,color:"var(--purple)",fontWeight:700,marginBottom:7}}>➕ NEW CATEGORY — type &amp; press Enter</div>
+              <div style={{display:"flex",gap:7}}>
+                <input style={{flex:1,background:"var(--bg)",border:"1.5px solid var(--border2)",borderRadius:9,padding:"9px 13px",color:"var(--text)",fontSize:13,outline:"none",}} placeholder="e.g. Switch, Bearing…" value={newCat} onChange={e=>sNC(e.target.value)} onFocus={fi} onBlur={fo}
+                  onKeyDown={async e=>{if(e.key==="Enter"&&newCat.trim()){const nc=newCat.trim();if(!cats.find(c=>c.toLowerCase()===nc.toLowerCase())){const u=[...cats,nc];sC(u);await saveData(CATS_KEY,u);}sFrm(v=>({...v,category:nc}));sNC("");showToast(`✅ "${nc}" added & selected!`);}}}/>
+                <button onClick={async()=>{if(!newCat.trim())return;const nc=newCat.trim();if(!cats.find(c=>c.toLowerCase()===nc.toLowerCase())){const u=[...cats,nc];sC(u);await saveData(CATS_KEY,u);}sFrm(v=>({...v,category:nc}));sNC("");showToast(`✅ "${nc}" added!`);}} style={{background:"linear-gradient(135deg,#0d9488,#0f766e)",color:"#fff",border:"none",borderRadius:9,padding:"9px 16px",fontSize:13,fontWeight:700,cursor:"pointer",}}>+ Add</button>
+              </div>
+            </div>
+            <div style={{display:"flex",gap:8}}>
+              <div style={{flex:1}}><label style={LBL}>Unit</label><select style={INP} value={form.unit} onChange={e=>sFrm(v=>({...v,unit:e.target.value}))}>{["Pcs","Set","Box","Kg","Meter","Ltr","Pair","Roll"].map(u=><option key={u}>{u}</option>)}</select></div>
+              <div style={{flex:1}}><label style={LBL}>Opening Stock</label><input style={INP} type="number" placeholder="0" value={form.qty} onChange={e=>sFrm(v=>({...v,qty:e.target.value}))} onFocus={fi} onBlur={fo}/></div>
+            </div>
+            <div style={{display:"flex",gap:8}}>
+              <div style={{flex:1}}><label style={LBL}>Buy Price ₹</label><input style={INP} type="number" placeholder="0" value={form.buyPrice} onChange={e=>sFrm(v=>({...v,buyPrice:e.target.value}))} onFocus={fi} onBlur={fo}/></div>
+              <div style={{flex:1}}><label style={LBL}>Sell Price ₹</label><input style={INP} type="number" placeholder="0" value={form.sellPrice} onChange={e=>sFrm(v=>({...v,sellPrice:e.target.value}))} onFocus={fi} onBlur={fo}/></div>
+              <div style={{flex:1}}><label style={LBL}>Reorder At</label><input style={INP} type="number" placeholder="5" value={form.reorderQty} onChange={e=>sFrm(v=>({...v,reorderQty:e.target.value}))} onFocus={fi} onBlur={fo}/></div>
+            </div>
+            {form.name&&(
+              <div style={{background:"var(--green-light)",border:"1px solid #b2dfd6",borderRadius:9,padding:"10px 13px",marginBottom:12,display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+                <span style={{fontSize:13,fontWeight:600,color:"var(--green)"}}>{form.name.toUpperCase()}</span>
+                <span style={{background:"var(--surface)",color:"var(--text2)",padding:"2px 10px",borderRadius:10,fontSize:11,fontWeight:600,border:"1px solid var(--border)"}}>{form.category}</span>
+              </div>
+            )}
+            <Btn color="blue" onClick={handleAddItem} style={{width:"100%"}}>Add to Inventory</Btn>
+          </div>
+        )}
+
+        {/* BOTTOM NAV */}
+        <div style={{position:"fixed",bottom:0,left:"50%",transform:"translateX(-50%)",width:"100%",maxWidth:520,background:"var(--surface)",borderTop:"1px solid var(--border)",display:"flex",justifyContent:"space-around",padding:"6px 0 10px",zIndex:20,boxShadow:"0 -2px 12px rgba(0,0,0,0.08)"}}>
+          {NAV.map(n=>{
+            const alert=n.id==="reports"&&(lowStockCount+outStockCount)>0;
+            const active=tab===n.id;
+            return(
+              <button key={n.id} onClick={()=>{sTab(n.id);sSr("");sSI(false);sVI(null);}} style={{display:"flex",flexDirection:"column",alignItems:"center",gap:2,background:"none",border:"none",color:active?"var(--green)":"var(--text3)",cursor:"pointer",fontSize:8,fontWeight:active?700:500,padding:"3px 6px",transition:"all 0.15s",position:"relative"}}>
+                <div style={{width:32,height:28,borderRadius:8,background:active?"var(--green-light)":"transparent",display:"flex",alignItems:"center",justifyContent:"center",fontSize:16,transition:"all 0.15s"}}>{n.icon}</div>
+                {n.label}
+                {alert&&<span style={{position:"absolute",top:2,right:4,width:7,height:7,borderRadius:"50%",background:"var(--red)",animation:"pulse 1.5s infinite"}}/>}
+              </button>
+            );
+          })}
+        </div>
+
+      </div>
+    </>
+  );
+}
+
+
+const container = document.getElementById('root');
+const root = ReactDOM.createRoot(container);
+root.render(React.createElement(App));
+  </script>
+  <script>
+    if("serviceWorker" in navigator){
+      window.addEventListener("load",function(){
+        navigator.serviceWorker.register("sw.js").catch(function(){});
+      });
+    }
+  </script>
+</body>
+</html>
